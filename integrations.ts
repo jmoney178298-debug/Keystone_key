@@ -34,7 +34,7 @@ export const AI_SERVICES: AiService[] = [
   { id: "heygen", name: "HeyGen", description: "AI spokesperson / talking-head videos", tools: ["Spokesperson video"], keyHint: "app.heygen.ai → API", builtin: true, envVar: "HEYGEN_API_KEY", category: "Video" },
   { id: "elevenlabs", name: "ElevenLabs", description: "Ultra-realistic AI voiceover in 30+ voices", tools: ["Premium TTS"], keyHint: "elevenlabs.io → Profile → API keys", keyPrefix: "sk_", builtin: false, category: "Voice" },
   { id: "gemini", name: "Google Gemini", description: "Google's AI — chat, vision, fast reasoning", tools: ["Chat", "Vision"], keyHint: "aistudio.google.com → Get API key", builtin: false, category: "Chat" },
-  { id: "perplexity", name: "Perplexity", description: "AI search with cited sources — research assistant", tools: ["AI search"], keyHint: "perplexity.ai → Settings → API", keyPrefix: "pplx-", builtin: false, category: "Search" },
+  { id: "perplexity", name: "Perplexity", description: "AI search with cited sources — research assistant", tools: ["AI search"], keyHint: "console.perplexity.ai → API Keys (needs purchased API credits)", keyPrefix: "pplx-", builtin: false, category: "Search" },
   { id: "grok", name: "xAI Grok", description: "Grok chat with real-time X/Twitter knowledge", tools: ["Chat"], keyHint: "console.x.ai → API keys", keyPrefix: "xai-", builtin: false, category: "Chat" },
   { id: "deepseek", name: "DeepSeek", description: "Ultra-cheap, powerful chat — great for bulk reasoning", tools: ["Chat"], keyHint: "platform.deepseek.com → API keys", keyPrefix: "sk-", builtin: false, category: "Chat" },
   { id: "groq", name: "Groq", description: "Blazing-fast Llama, Qwen & Mixtral inference", tools: ["Chat"], keyHint: "console.groq.com → API keys", keyPrefix: "gsk_", builtin: false, category: "Chat" },
@@ -182,18 +182,85 @@ export async function geminiChat(prompt: string, system?: string): Promise<strin
   return j.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
 }
 
-/** Perplexity AI search with citations. */
+/**
+ * Perplexity AI search with citations — via the Agent API.
+ *
+ * NOTE (2026-11-29): Perplexity ended support for Sonar Chat Completions
+ * (POST /chat/completions, model "sonar") on 2026-09-27. That endpoint is
+ * being wound down and now 403s for accounts without Agent API access /
+ * purchased API credits. The supported replacement is POST /v1/agent with
+ * an effort level ("fast" replaces "sonar"). See
+ * https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/how-to
+ *
+ * The API is prepaid-credits-only: a Perplexity Pro subscription does NOT
+ * include API credits. A 402/403 here almost always means the account at
+ * console.perplexity.ai has no purchased API credits (or the key was
+ * revoked / lacks access) — not a bug in this code.
+ */
 export async function perplexitySearch(query: string): Promise<{ answer: string; citations: string[] }> {
   const key = await getServiceKey("perplexity");
   if (!key) throw new Error("Perplexity API key not configured. Add it in AI Tools → Integrations.");
-  const r = await fetch("https://api.perplexity.ai/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "sonar", messages: [{ role: "user", content: query }], return_citations: true }),
-  });
-  if (!r.ok) throw new Error(`Perplexity error ${r.status}`);
-  const j: any = await r.json();
-  return { answer: j.choices?.[0]?.message?.content ?? "", citations: j.citations ?? [] };
+  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const started = Date.now();
+  const budgetMs = 120_000;
+
+  const parseAgentResponse = (j: any): { answer: string; citations: string[] } => {
+    let answer = "";
+    if (typeof j?.output_text === "string") answer = j.output_text;
+    else if (Array.isArray(j?.output)) {
+      answer = j.output
+        .filter((it: any) => it?.type === "message" && Array.isArray(it?.content))
+        .flatMap((it: any) => it.content.filter((p: any) => p?.type === "output_text").map((p: any) => p.text || ""))
+        .join("");
+    }
+    const citations: string[] = [];
+    for (const it of Array.isArray(j?.output) ? j.output : []) {
+      if (it?.type === "search_results" && Array.isArray(it.results)) {
+        for (const res of it.results) if (res?.url) citations.push(String(res.url));
+      }
+    }
+    return { answer, citations: [...new Set(citations)] };
+  };
+
+  const throwDetailed = async (r: Response): Promise<never> => {
+    const raw = await r.text().catch(() => "");
+    let detail = "";
+    try { const ej: any = JSON.parse(raw); detail = ej?.error?.message || ej?.message || ""; } catch { detail = raw; }
+    detail = String(detail).slice(0, 300).trim();
+    if (r.status === 401) throw new Error("Perplexity API key is invalid. Re-enter the key in AI Tools → Integrations.");
+    if (r.status === 402) throw new Error("Perplexity account is out of API credits. Add credits at console.perplexity.ai (a Pro subscription does not include API credits).");
+    if (r.status === 403) throw new Error("Perplexity refused the request (403): this account/key has no Agent API access — usually no purchased API credits, or the key was revoked. Check credits and the key at console.perplexity.ai." + (detail ? ` Perplexity says: ${detail}` : ""));
+    throw new Error(detail ? `Perplexity error ${r.status}: ${detail}` : `Perplexity error ${r.status}`);
+  };
+
+  let r: Response;
+  try {
+    r = await fetch("https://api.perplexity.ai/v1/agent", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        input: query,
+        effort: "fast",
+        instructions: "Answer concisely using the live web search results. Cite every factual claim inline with numbered markers like [1], [2] that match the search results.",
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e: any) {
+    throw new Error(`Perplexity request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) await throwDetailed(r);
+  let j: any = await r.json();
+  // Defensive: if the run comes back queued instead of completed, poll until it finishes.
+  while ((j?.status === "queued" || j?.status === "in_progress") && j?.id && Date.now() - started < budgetMs) {
+    await new Promise((res) => setTimeout(res, 3000));
+    const pr = await fetch(`https://api.perplexity.ai/v1/responses/${encodeURIComponent(j.id)}`, { headers, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (!pr || !pr.ok) break;
+    j = await pr.json();
+  }
+  if (j?.status && j.status !== "completed" && j.status !== "succeeded") {
+    throw new Error(`Perplexity run ended with status "${j.status}". Try again in a moment.`);
+  }
+  return parseAgentResponse(j);
 }
 
 /** xAI Grok chat. */
