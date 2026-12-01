@@ -734,6 +734,15 @@ keystone.post("/api/integrations/perplexity/search", requireUser, async (c) => {
   try { return c.json(await perplexitySearch(q)); }
   catch (e: any) { return c.json({ error: e.message || "Search failed." }, 502); }
 });
+// Tavily AI search (free tier) — same shape as the Perplexity endpoint
+keystone.post("/api/integrations/tavily/search", requireUser, async (c) => {
+  const { tavilySearch } = await import("./integrations");
+  const body = await c.req.json().catch(() => ({}));
+  const q = clean(String(body.query || ""), 500) || "";
+  if (!q) return c.json({ error: "Enter a search query." }, 400);
+  try { return c.json(await tavilySearch(q)); }
+  catch (e: any) { return c.json({ error: e.message || "Search failed." }, 502); }
+});
 // Chat with any connected AI provider (counts against daily AI quota)
 keystone.post("/api/integrations/:service/chat", requireUser, requireSub, async (c) => {
   const service = c.req.param("service");
@@ -2119,7 +2128,7 @@ const ASSISTANT_TOOLS: any[] = [
   { name: "update_profile", description: "Save structured profile details the user gives you — first/last name, street address, city, state, ZIP, date of birth (YYYY-MM-DD), sex (male/female/other) — into their profile, so you always address them correctly and can personalize things like their horoscope. Call whenever the user provides any of these in conversation. Only include the fields they actually gave you.", input_schema: { type: "object", properties: { firstName: { type: "string" }, lastName: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, zip: { type: "string" }, dob: { type: "string", description: "Date of birth as YYYY-MM-DD." }, sex: { type: "string", enum: ["male", "female", "other"] } } } },
   { name: "ask_ai", description: "Ask a different connected AI provider a question — use when the user wants another model's take, or to compare answers across providers. The provider must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["gemini", "grok", "deepseek", "groq"], description: "Which AI to ask" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["provider", "prompt"] } },
   { name: "run_ai_model", description: "Run any public Replicate AI model — Flux/SDXL image generation, video models, upscaling, music, and thousands more. Model is 'owner/name', e.g. 'black-forest-labs/flux-schnell'. Input is the model's parameters object, e.g. {prompt: 'a sunset over Denver'} for image models. Returns the model's output (usually file URLs). The Replicate token must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { model: { type: "string", description: "Model as 'owner/name'" }, input: { type: "object", description: "Model parameters, e.g. {prompt: 'a sunset over Denver'}" } }, required: ["model", "input"] } },
-  { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Perplexity (must be connected in AI Tools → Integrations). Use whenever the user asks about something current or outside the app.", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" } }, required: ["query"] } },
+  { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Tavily — free, 1,000 searches/month (connect it in AI Tools → Integrations; Perplexity is the fallback when Tavily isn't set up). Use whenever the user asks about something current or outside the app.", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" } }, required: ["query"] } },
   { name: "fetch_page", description: "Read a public web page by URL and return its readable text. Use to read docs, product pages, articles, or any public page the user links to. Cannot read pages that need JavaScript rendering or a login.", input_schema: { type: "object", properties: { url: { type: "string", description: "The full http(s) URL to read" } }, required: ["url"] } },
 ];
 
@@ -2127,8 +2136,8 @@ const ASSISTANT_TOOLS: any[] = [
  * The app runs on Render's free tier, which cannot run a headless Chromium
  * browser in-process, so full click/type/login driving goes through a remote
  * browser service (Phase 2, Browserbase). What the app CAN do natively, right
- * now, is real web browsing: live search (Perplexity when connected, free
- * DuckDuckGo fallback) and reading any public page as text. These two tools
+ * now, is real web browsing: live search (Tavily when connected — free tier;
+ * Perplexity as fallback) and reading any public page as text. These two tools
  * are the foundation — the assistant can search the web and read pages. */
 
 /** Strip HTML to readable plain text. */
@@ -2149,14 +2158,24 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/** Search the live web via Perplexity (cited answers). No free keyless fallback
- * is reliable — DuckDuckGo HTML blocks automated requests and its Instant
- * Answer API returns nothing for general queries — so a missing Perplexity
- * key returns a clear, actionable error instead of a broken fallback. */
+/** Search the live web via Tavily (cited answers) — free tier, 1,000
+ * searches/month, no card. Perplexity is the fallback when no Tavily key
+ * is set up. No free keyless fallback is reliable — DuckDuckGo HTML blocks
+ * automated requests and its Instant Answer API returns nothing for general
+ * queries — so a missing key on both returns a clear, actionable error
+ * instead of a broken fallback. */
 export async function webSearch(query: string): Promise<any> {
-  const { perplexitySearch } = await import("./integrations");
-  const res = await perplexitySearch(query);
-  return { source: "perplexity", answer: res.answer, citations: res.citations ?? [] };
+  const { tavilySearch, perplexitySearch } = await import("./integrations");
+  try {
+    const res = await tavilySearch(query);
+    return { source: "tavily", answer: res.answer, citations: res.citations ?? [] };
+  } catch (e: any) {
+    if (/not configured/i.test(e?.message || "")) {
+      const res = await perplexitySearch(query);
+      return { source: "perplexity", answer: res.answer, citations: res.citations ?? [] };
+    }
+    throw e;
+  }
 }
 
 /** Fetch a public URL and return its readable text. No JS rendering, no login — public pages only. */
@@ -2606,8 +2625,8 @@ RULES:
 - MEMORY: You keep a file on this user. When they state a durable preference, a recurring request ("every morning...", "always...", "from now on..."), or a fact about their business, goals, or life worth keeping, call remember_preference to file it, then confirm in a few words. Don't file one-off task details.
 - DAILY RITUAL: Users can have a daily greeting ritual (inspirational quote, positive outlook, Bible verse, horoscope, tarot) delivered in their tone when they start a fresh chat. When a user asks to set one up, change its pieces, or turn it off, call set_daily_ritual. If they give their zodiac sign or birthday for the horoscope, file it with remember_preference too.
 - PROFILE: When a user tells you their name, birthday, address, or other profile details in conversation, save them with update_profile so every future conversation already knows them — and always address the user by their first name from their profile, never a username or email handle.
-- AI HUB: The app has an AI Tools hub with many providers beyond me — DeepSeek, Groq, Gemini, Grok, Perplexity (search), Replicate (thousands of models: Flux images, video, music, upscaling), ElevenLabs (voice), Leonardo (images), HeyGen (spokesperson video). When the user wants another model's answer, a comparison across models, or a capability I don't have natively (e.g. Flux image gen, video generation, music), use the ask_ai tool (pick a connected provider) or run_ai_model (any public Replicate model as 'owner/name' with its input object). If the provider isn't connected yet, say so plainly and point them to AI Tools → Integrations instead of guessing.
-- WEB: I can browse the live web. Use web_search for current facts, prices, news, docs, and anything outside the app — it returns cited answers when Perplexity is connected. Use fetch_page to read any public page the user links to (docs, product pages, articles). I cannot log into sites or click through JavaScript pages yet — that's coming next. Never present a fetched page as if I clicked through it; say what I read.
+- AI HUB: The app has an AI Tools hub with many providers beyond me — DeepSeek, Groq, Gemini, Grok, Tavily (search — free), Perplexity (search), Replicate (thousands of models: Flux images, video, music, upscaling), ElevenLabs (voice), Leonardo (images), HeyGen (spokesperson video). When the user wants another model's answer, a comparison across models, or a capability I don't have natively (e.g. Flux image gen, video generation, music), use the ask_ai tool (pick a connected provider) or run_ai_model (any public Replicate model as 'owner/name' with its input object). If the provider isn't connected yet, say so plainly and point them to AI Tools → Integrations instead of guessing.
+- WEB: I can browse the live web. Use web_search for current facts, prices, news, docs, and anything outside the app — it returns cited answers when Tavily is connected (Perplexity is the fallback). Use fetch_page to read any public page the user links to (docs, product pages, articles). I cannot log into sites or click through JavaScript pages yet — that's coming next. Never present a fetched page as if I clicked through it; say what I read.
 - QUICK OPTIONS: When you ask the user to pick between 2-4 clear alternatives (never for open questions, never more than 4), end your message with a block exactly like this, on its own lines:
 [[OPTIONS]]
 First choice

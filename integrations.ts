@@ -35,6 +35,7 @@ export const AI_SERVICES: AiService[] = [
   { id: "elevenlabs", name: "ElevenLabs", description: "Ultra-realistic AI voiceover in 30+ voices", tools: ["Premium TTS"], keyHint: "elevenlabs.io → Profile → API keys", keyPrefix: "sk_", builtin: false, category: "Voice" },
   { id: "gemini", name: "Google Gemini", description: "Google's AI — chat, vision, fast reasoning", tools: ["Chat", "Vision"], keyHint: "aistudio.google.com → Get API key", builtin: false, category: "Chat" },
   { id: "perplexity", name: "Perplexity", description: "AI search with cited sources — research assistant", tools: ["AI search"], keyHint: "console.perplexity.ai → API Keys (needs purchased API credits)", keyPrefix: "pplx-", builtin: false, category: "Search" },
+  { id: "tavily", name: "Tavily", description: "AI search with cited answers — free tier, 1,000 searches/month, no card", tools: ["AI search"], keyHint: "app.tavily.com → API keys (free, no card)", keyPrefix: "tvly-", builtin: false, category: "Search" },
   { id: "grok", name: "xAI Grok", description: "Grok chat with real-time X/Twitter knowledge", tools: ["Chat"], keyHint: "console.x.ai → API keys", keyPrefix: "xai-", builtin: false, category: "Chat" },
   { id: "deepseek", name: "DeepSeek", description: "Ultra-cheap, powerful chat — great for bulk reasoning", tools: ["Chat"], keyHint: "platform.deepseek.com → API keys", keyPrefix: "sk-", builtin: false, category: "Chat" },
   { id: "groq", name: "Groq", description: "Blazing-fast Llama, Qwen & Mixtral inference", tools: ["Chat"], keyHint: "console.groq.com → API keys", keyPrefix: "gsk_", builtin: false, category: "Chat" },
@@ -78,6 +79,7 @@ export async function getServiceKey(serviceId: string): Promise<string | null> {
     elevenlabs: ["ELEVENLABS_API_KEY"],
     gemini: ["GEMINI_API_KEY"],
     perplexity: ["PERPLEXITY_API_KEY"],
+    tavily: ["TAVILY_API_KEY"],
     grok: ["GROK_API_KEY", "XAI_API_KEY"],
     deepseek: ["DEEPSEEK_API_KEY"],
     groq: ["GROQ_API_KEY"],
@@ -261,6 +263,49 @@ export async function perplexitySearch(query: string): Promise<{ answer: string;
     throw new Error(`Perplexity run ended with status "${j.status}". Try again in a moment.`);
   }
   return parseAgentResponse(j);
+}
+
+/**
+ * Tavily AI search with cited answers — the app's free search provider.
+ *
+ * Tavily's free Researcher plan gives 1,000 API credits/month with no credit
+ * card. A basic search (search_depth "basic") costs 1 credit, and the
+ * LLM-generated answer (include_answer "basic") is included at no extra
+ * credit — so 1,000 free searches/month. The response shape matches the
+ * app's {answer, citations} contract, same as Perplexity's Agent API.
+ * Docs: https://docs.tavily.com/documentation/api-reference/endpoint/search
+ */
+export async function tavilySearch(query: string): Promise<{ answer: string; citations: string[] }> {
+  const key = await getServiceKey("tavily");
+  if (!key) throw new Error("Tavily API key not configured. Add it in AI Tools → Integrations.");
+  let r: Response;
+  try {
+    r = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, search_depth: "basic", max_results: 5, include_answer: true }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e: any) {
+    throw new Error(`Tavily request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const raw = await r.text().catch(() => "");
+    let detail = "";
+    try { const ej: any = JSON.parse(raw); detail = ej?.detail?.msg || ej?.detail || ej?.message || ""; } catch { detail = raw; }
+    detail = String(detail).slice(0, 300).trim();
+    if (r.status === 401) throw new Error("Tavily API key is invalid. Re-enter the key in AI Tools → Integrations.");
+    if (r.status === 429) throw new Error("Tavily free credits are used up for this month (or the rate limit was hit). They reset on the 1st — check usage at app.tavily.com." + (detail ? ` Tavily says: ${detail}` : ""));
+    throw new Error(detail ? `Tavily error ${r.status}: ${detail}` : `Tavily error ${r.status}`);
+  }
+  const j: any = await r.json();
+  const answer = typeof j?.answer === "string" ? j.answer : "";
+  const citations: string[] = [];
+  for (const res of Array.isArray(j?.results) ? j.results : []) if (res?.url) citations.push(String(res.url));
+  // If Tavily didn't generate an answer, compose one from the top snippets so
+  // the caller still gets a usable {answer, citations} pair.
+  const finalAnswer = answer || (Array.isArray(j?.results) ? j.results.slice(0, 3).map((res: any) => res?.content || "").filter(Boolean).join("\n") : "");
+  return { answer: finalAnswer, citations: [...new Set(citations)] };
 }
 
 /** xAI Grok chat. */
