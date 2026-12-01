@@ -275,15 +275,19 @@ export async function perplexitySearch(query: string): Promise<{ answer: string;
  * app's {answer, citations} contract, same as Perplexity's Agent API.
  * Docs: https://docs.tavily.com/documentation/api-reference/endpoint/search
  */
-export async function tavilySearch(query: string): Promise<{ answer: string; citations: string[] }> {
+export async function tavilySearch(query: string, timeRange?: string): Promise<{ answer: string; citations: string[] }> {
   const key = await getServiceKey("tavily");
   if (!key) throw new Error("Tavily API key not configured. Add it in AI Tools → Integrations.");
+  // timeRange (day/week/month/year) restricts results to that window — use it
+  // for anything current (weather, news, prices) so the answer isn't stale.
+  const body: Record<string, unknown> = { query, search_depth: "basic", max_results: 5, include_answer: true };
+  if (timeRange && ["day", "week", "month", "year"].includes(timeRange)) body.time_range = timeRange;
   let r: Response;
   try {
     r = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, search_depth: "basic", max_results: 5, include_answer: true }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (e: any) {

@@ -2128,7 +2128,7 @@ const ASSISTANT_TOOLS: any[] = [
   { name: "update_profile", description: "Save structured profile details the user gives you — first/last name, street address, city, state, ZIP, date of birth (YYYY-MM-DD), sex (male/female/other) — into their profile, so you always address them correctly and can personalize things like their horoscope. Call whenever the user provides any of these in conversation. Only include the fields they actually gave you.", input_schema: { type: "object", properties: { firstName: { type: "string" }, lastName: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, zip: { type: "string" }, dob: { type: "string", description: "Date of birth as YYYY-MM-DD." }, sex: { type: "string", enum: ["male", "female", "other"] } } } },
   { name: "ask_ai", description: "Ask a different connected AI provider a question — use when the user wants another model's take, or to compare answers across providers. The provider must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["gemini", "grok", "deepseek", "groq"], description: "Which AI to ask" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["provider", "prompt"] } },
   { name: "run_ai_model", description: "Run any public Replicate AI model — Flux/SDXL image generation, video models, upscaling, music, and thousands more. Model is 'owner/name', e.g. 'black-forest-labs/flux-schnell'. Input is the model's parameters object, e.g. {prompt: 'a sunset over Denver'} for image models. Returns the model's output (usually file URLs). The Replicate token must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { model: { type: "string", description: "Model as 'owner/name'" }, input: { type: "object", description: "Model parameters, e.g. {prompt: 'a sunset over Denver'}" } }, required: ["model", "input"] } },
-  { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Tavily — free, 1,000 searches/month (connect it in AI Tools → Integrations; Perplexity is the fallback when Tavily isn't set up). Use whenever the user asks about something current or outside the app.", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" } }, required: ["query"] } },
+  { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Tavily — free, 1,000 searches/month (connect it in AI Tools → Integrations; Perplexity is the fallback when Tavily isn't set up). Use whenever the user asks about something current or outside the app. When the question is about something current — weather, news, prices, 'today', 'latest' — also pass time_range: 'day' for today, 'week' for this week, 'month' for recent. Leave it out for evergreen questions (docs, how-tos).", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" }, time_range: { type: "string", enum: ["day", "week", "month", "year"], description: "Only for current questions: restrict results to this window ('day' for today/weather, 'week' for this week's news, 'month' for recent). Omit for evergreen topics." } }, required: ["query"] } },
   { name: "fetch_page", description: "Read a public web page by URL and return its readable text. Use to read docs, product pages, articles, or any public page the user links to. Cannot read pages that need JavaScript rendering or a login.", input_schema: { type: "object", properties: { url: { type: "string", description: "The full http(s) URL to read" } }, required: ["url"] } },
 ];
 
@@ -2160,14 +2160,16 @@ function htmlToText(html: string): string {
 
 /** Search the live web via Tavily (cited answers) — free tier, 1,000
  * searches/month, no card. Perplexity is the fallback when no Tavily key
- * is set up. No free keyless fallback is reliable — DuckDuckGo HTML blocks
+ * is set up. timeRange ("day"/"week"/"month"/"year") narrows results to that
+ * window — pass it for anything current so the answer isn't stale. No free
+ * keyless fallback is reliable — DuckDuckGo HTML blocks
  * automated requests and its Instant Answer API returns nothing for general
  * queries — so a missing key on both returns a clear, actionable error
  * instead of a broken fallback. */
-export async function webSearch(query: string): Promise<any> {
+export async function webSearch(query: string, timeRange?: string): Promise<any> {
   const { tavilySearch, perplexitySearch } = await import("./integrations");
   try {
-    const res = await tavilySearch(query);
+    const res = await tavilySearch(query, timeRange);
     return { source: "tavily", answer: res.answer, citations: res.citations ?? [] };
   } catch (e: any) {
     if (/not configured/i.test(e?.message || "")) {
@@ -2432,8 +2434,9 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
       case "web_search": {
         const query = clean(input?.query, 500);
         if (!query) return { error: "Give me something to search for." };
+        const timeRange = ["day", "week", "month", "year"].includes(String(input?.time_range || "")) ? String(input.time_range) : undefined;
         try {
-          return await webSearch(query);
+          return await webSearch(query, timeRange);
         } catch (e: any) { return { error: e?.message || "Web search failed." }; }
       }
       case "fetch_page": {
