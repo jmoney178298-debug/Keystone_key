@@ -44,8 +44,19 @@ export const AI_SERVICES: AiService[] = [
 
 /* ---------- encrypted key storage ---------- */
 
+/**
+ * Encryption key for stored API keys. There is deliberately NO built-in
+ * fallback secret: a key encrypted under a default anyone can read from
+ * source would be as good as plaintext. BETTER_AUTH_SECRET must be set on
+ * the server (Render env) — if it is missing, saving keys fails loudly
+ * instead of silently storing them under a public default. Note the same
+ * secret must stay stable across deploys: rotating it makes previously
+ * stored keys undecryptable (services report "Not connected" until the
+ * key is re-entered).
+ */
 function encKey(): Buffer {
-  const secret = process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET || "aiu-integration-fallback";
+  const secret = process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET;
+  if (!secret) throw new Error("Integration key encryption needs BETTER_AUTH_SECRET set on the server. Set it in Render env, then re-enter the key.");
   return scryptSync(secret, "aiu-integrations", 32);
 }
 
@@ -66,67 +77,118 @@ export function decryptApiKey(encB64: string, ivB64: string): string {
   return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
 }
 
+/** Env vars that can carry each service's key. Env always wins over a
+ * UI-saved key — see getServiceKeySource. Keep in sync with AI_SERVICES. */
+const ENV_MAP: Record<string, string[]> = {
+  openai: ["OPENAI_APP_KEY", "OPENAI_API_KEY"],
+  anthropic: ["ANTHROPIC_API_KEY"],
+  leonardo: ["LEONARDO_API_KEY"],
+  heygen: ["HEYGEN_API_KEY"],
+  elevenlabs: ["ELEVENLABS_API_KEY"],
+  gemini: ["GEMINI_API_KEY"],
+  perplexity: ["PERPLEXITY_API_KEY"],
+  tavily: ["TAVILY_API_KEY"],
+  grok: ["GROK_API_KEY", "XAI_API_KEY"],
+  deepseek: ["DEEPSEEK_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  replicate: ["REPLICATE_API_TOKEN", "REPLICATE_API_KEY"],
+};
+
+/** Where a service's key comes from, if anywhere. */
+export async function getServiceKeySource(serviceId: string): Promise<{ key: string | null; source: "env" | "db" | "none"; envVar?: string }> {
+  const svc = AI_SERVICES.find((s) => s.id === serviceId);
+  if (!svc) return { key: null, source: "none" };
+  for (const v of ENV_MAP[serviceId] || []) {
+    if (process.env[v]) return { key: process.env[v]!, source: "env", envVar: v };
+  }
+  if (svc.builtin) return { key: null, source: "none" };
+  const [row] = await db.select().from(integrationKeys).where(eq(integrationKeys.service, serviceId));
+  if (!row) return { key: null, source: "none" };
+  try { return { key: decryptApiKey(row.apiKeyEnc, row.iv), source: "db" }; } catch { return { key: null, source: "none" }; }
+}
+
 /** Get a service's API key: env var first, then encrypted DB row for pluggable. */
 export async function getServiceKey(serviceId: string): Promise<string | null> {
-  const svc = AI_SERVICES.find((s) => s.id === serviceId);
-  if (!svc) return null;
-  // Env var always wins when present (Railway variables).
-  const envMap: Record<string, string[]> = {
-    openai: ["OPENAI_APP_KEY", "OPENAI_API_KEY"],
-    anthropic: ["ANTHROPIC_API_KEY"],
-    leonardo: ["LEONARDO_API_KEY"],
-    heygen: ["HEYGEN_API_KEY"],
-    elevenlabs: ["ELEVENLABS_API_KEY"],
-    gemini: ["GEMINI_API_KEY"],
-    perplexity: ["PERPLEXITY_API_KEY"],
-    tavily: ["TAVILY_API_KEY"],
-    grok: ["GROK_API_KEY", "XAI_API_KEY"],
-    deepseek: ["DEEPSEEK_API_KEY"],
-    groq: ["GROQ_API_KEY"],
-    replicate: ["REPLICATE_API_TOKEN", "REPLICATE_API_KEY"],
-  };
-  for (const v of envMap[serviceId] || []) {
-    if (process.env[v]) return process.env[v]!;
-  }
-  if (svc.builtin) return null;
-  const [row] = await db.select().from(integrationKeys).where(eq(integrationKeys.service, serviceId));
-  if (!row) return null;
-  try { return decryptApiKey(row.apiKeyEnc, row.iv); } catch { return null; }
+  return (await getServiceKeySource(serviceId)).key;
 }
 
 export async function setServiceKey(serviceId: string, apiKey: string): Promise<void> {
   const svc = AI_SERVICES.find((s) => s.id === serviceId && !s.builtin);
   if (!svc) throw new Error("Unknown or built-in service");
+  // A key in the server env always wins over a UI-saved key, so saving one
+  // here would look successful and change nothing. Refuse with a clear reason.
+  const src = await getServiceKeySource(serviceId);
+  if (src.source === "env") throw new Error(`This key is managed by the server environment (${src.envVar}). Update it in Render env, not here.`);
+  // Validate the expected key prefix when the registry defines one — a
+  // pasted key for the wrong service is the most common save mistake.
+  if (svc.keyPrefix && !apiKey.trim().startsWith(svc.keyPrefix)) {
+    throw new Error(`That key doesn't look like a ${svc.name} key (expected to start with "${svc.keyPrefix}"). Check you pasted the right one.`);
+  }
   const { enc, iv } = encryptApiKey(apiKey.trim());
   await db.insert(integrationKeys).values({ service: serviceId, apiKeyEnc: enc, iv, updatedAt: Date.now() })
     .onConflictDoUpdate({ target: integrationKeys.service, set: { apiKeyEnc: enc, iv, updatedAt: Date.now() } });
 }
 
 export async function deleteServiceKey(serviceId: string): Promise<void> {
+  const src = await getServiceKeySource(serviceId);
+  if (src.source === "env") throw new Error(`This key is managed by the server environment (${src.envVar}) — there is no saved key here to remove.`);
   await db.delete(integrationKeys).where(eq(integrationKeys.service, serviceId));
 }
 
-/** Status list for the UI — never includes key values. */
-export async function serviceStatuses(): Promise<Array<AiService & { connected: boolean }>> {
-  const out: Array<AiService & { connected: boolean }> = [];
+/** Status list for the UI — never includes key values. `connected` means a
+ * key string exists (env or saved); it does NOT mean the key works — use
+ * testService() for a live check. `source` tells the UI whether the key is
+ * server-managed ("env") or was saved here ("db"). */
+export async function serviceStatuses(): Promise<Array<AiService & { connected: boolean; source: "env" | "db" | "none" }>> {
+  const out: Array<AiService & { connected: boolean; source: "env" | "db" | "none" }> = [];
   for (const svc of AI_SERVICES) {
-    out.push({ ...svc, connected: !!(await getServiceKey(svc.id)) });
+    const src = await getServiceKeySource(svc.id);
+    // Surface the actual env var name when the key is server-managed, so
+    // the UI can say which var manages it (pluggable services have no
+    // envVar in the registry — it comes from ENV_MAP here).
+    out.push({ ...svc, connected: !!src.key, source: src.source, ...(src.envVar ? { envVar: src.envVar } : {}) });
   }
   return out;
 }
 
 /* ---------- pluggable service clients ---------- */
 
-/** ElevenLabs text-to-speech. Returns MP3 bytes. */
-export async function elevenlabsTts(text: string, voiceId = "21m00Tcm4TlvDq8ikWAM"): Promise<Buffer> {
+/** Map an ElevenLabs HTTP failure to an actionable message. A bare
+ * "ElevenLabs error 401" tells the user nothing — 401 is almost always an
+ * invalid/expired key, 402 is billing/credits. */
+function elevenlabsError(status: number, detail: string): Error {
+  const d = detail ? ` ${detail}` : "";
+  if (status === 401) return new Error("ElevenLabs key is invalid or expired. Re-enter the key in AI Tools → Integrations.");
+  if (status === 402) return new Error("ElevenLabs is out of credits or the plan is past due — check billing at elevenlabs.io." + d);
+  if (status === 422) return new Error("ElevenLabs could not find that voice. Pick another voice in Assistant setup.");
+  if (status === 429) return new Error("ElevenLabs rate limit hit. Try again in a moment.");
+  return new Error(`ElevenLabs error ${status}.${d}`);
+}
+
+/** ElevenLabs text-to-speech. Returns MP3 bytes. voiceId is required —
+ * callers must pass the user's saved voice; there is deliberately no
+ * stock-voice default (silently speaking as a stranger's voice is worse
+ * than failing with "pick a voice"). */
+export async function elevenlabsTts(text: string, voiceId: string): Promise<Buffer> {
   const key = await getServiceKey("elevenlabs");
   if (!key) throw new Error("ElevenLabs API key not configured. Add it in AI Tools → Integrations.");
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-    method: "POST",
-    headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ text: text.slice(0, 5000), model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
-  });
-  if (!r.ok) throw new Error(`ElevenLabs error ${r.status}`);
+  let r: Response;
+  try {
+    r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      method: "POST",
+      headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({ text: text.slice(0, 5000), model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e: any) {
+    throw new Error(`ElevenLabs request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let detail = "";
+    try { const j: any = JSON.parse(t); detail = j?.detail?.message || j?.detail || j?.message || ""; } catch { detail = t; }
+    throw elevenlabsError(r.status, String(detail).slice(0, 200));
+  }
   return Buffer.from(await r.arrayBuffer());
 }
 
@@ -163,10 +225,29 @@ export async function elevenlabsAddVoice(name: string, files: Array<{ buffer: Bu
 export async function elevenlabsListVoices(): Promise<Array<{ id: string; name: string }>> {
   const key = await getServiceKey("elevenlabs");
   if (!key) throw new Error("ElevenLabs API key not configured. Add it in AI Tools → Integrations.");
-  const r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key } });
-  if (!r.ok) throw new Error(`ElevenLabs error ${r.status}`);
+  let r: Response;
+  try {
+    r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(30_000) });
+  } catch (e: any) {
+    throw new Error(`ElevenLabs request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    throw elevenlabsError(r.status, t.slice(0, 200));
+  }
   const j: any = await r.json();
   return (j.voices || []).map((v: any) => ({ id: v.voice_id, name: v.name }));
+}
+
+/** Shared error mapping for chat providers: turn a bare HTTP status into
+ * something the user can act on. */
+function chatProviderError(label: string, status: number, detail: string): Error {
+  const d = detail ? ` ${detail}` : "";
+  if (status === 401 || status === 403) return new Error(`${label} key is invalid or expired. Re-enter the key in AI Tools → Integrations.`);
+  if (status === 402) return new Error(`${label} is out of credits — add credits on the provider's dashboard.`);
+  if (status === 404) return new Error(`${label} could not find that model. The model ID may be retired — check the provider's model list.`);
+  if (status === 429) return new Error(`${label} rate limit hit. Try again in a moment.`);
+  return new Error(`${label} error ${status}.${d}`);
 }
 
 /** Google Gemini chat. */
@@ -174,12 +255,23 @@ export async function geminiChat(prompt: string, system?: string): Promise<strin
   const key = await getServiceKey("gemini");
   if (!key) throw new Error("Gemini API key not configured. Add it in AI Tools → Integrations.");
   const body: any = { contents: [{ parts: [{ text: (system ? system + "\n\n" : "") + prompt }] }] };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-goog-api-key": key },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error(`Gemini error ${r.status}`);
+  let r: Response;
+  try {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-goog-api-key": key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e: any) {
+    throw new Error(`Gemini request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let detail = "";
+    try { const j: any = JSON.parse(t); detail = j?.error?.message || ""; } catch { detail = t; }
+    throw chatProviderError("Gemini", r.status, String(detail).slice(0, 200));
+  }
   const j: any = await r.json();
   return j.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
 }
@@ -316,15 +408,26 @@ export async function tavilySearch(query: string, timeRange?: string): Promise<{
 export async function grokChat(prompt: string, system?: string): Promise<string> {
   const key = await getServiceKey("grok");
   if (!key) throw new Error("Grok API key not configured. Add it in AI Tools → Integrations.");
-  const r = await fetch("https://api.x.ai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "grok-4.7",
-      messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
-    }),
-  });
-  if (!r.ok) throw new Error(`Grok error ${r.status}`);
+  let r: Response;
+  try {
+    r = await fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "grok-4.7",
+        messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e: any) {
+    throw new Error(`Grok request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let detail = "";
+    try { const j: any = JSON.parse(t); detail = j?.error?.message || ""; } catch { detail = t; }
+    throw chatProviderError("Grok", r.status, String(detail).slice(0, 200));
+  }
   const j: any = await r.json();
   return j.choices?.[0]?.message?.content ?? "";
 }
@@ -342,15 +445,26 @@ export async function oaiCompatChat(serviceId: string, prompt: string, system?: 
   if (!cfg) throw new Error("Unknown service.");
   const key = await getServiceKey(serviceId);
   if (!key) throw new Error(`${cfg.label} API key not configured. Add it in AI Tools → Integrations.`);
-  const r = await fetch(`${cfg.base}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: cfg.model,
-      messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
-    }),
-  });
-  if (!r.ok) throw new Error(`${cfg.label} error ${r.status}`);
+  let r: Response;
+  try {
+    r = await fetch(`${cfg.base}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e: any) {
+    throw new Error(`${cfg.label} request failed: ${e?.message || "network error"}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let detail = "";
+    try { const j: any = JSON.parse(t); detail = j?.error?.message || ""; } catch { detail = t; }
+    throw chatProviderError(cfg.label, r.status, String(detail).slice(0, 200));
+  }
   const j: any = await r.json();
   return j.choices?.[0]?.message?.content ?? "";
 }
@@ -388,4 +502,102 @@ export async function replicateRun(model: string, input: Record<string, any>): P
   }
   if (p.status !== "succeeded") throw new Error(`Replicate run ${p.status}: ${String(p.error || "").slice(0, 300)}`);
   return p.output;
+}
+
+/* ---------- Live verification ---------- */
+
+/**
+ * Make one minimal live call to a provider and report whether the key
+ * actually works. This is what "Connected" should mean — a key string
+ * existing in env/DB proves nothing (a dead Perplexity key and a 401ing
+ * ElevenLabs key both showed "✓ Connected"). Costs one tiny call: a
+ * Tavily search (1 credit), a Perplexity search, or a few chat tokens.
+ * Returns { ok, detail } instead of throwing on a failed check, so the
+ * UI can show the provider's own reason next to the service.
+ */
+export async function testService(serviceId: string): Promise<{ ok: boolean; detail: string }> {
+  const svc = AI_SERVICES.find((s) => s.id === serviceId);
+  if (!svc) return { ok: false, detail: "Unknown service." };
+  const key = await getServiceKey(serviceId);
+  if (!key) return { ok: false, detail: "No key saved for this service." };
+  try {
+    switch (serviceId) {
+      case "elevenlabs": {
+        const vs = await elevenlabsListVoices();
+        return { ok: true, detail: `Live check passed — ${vs.length} voice(s) found.` };
+      }
+      case "tavily": {
+        await tavilySearch("hello");
+        return { ok: true, detail: "Live check passed — search returned results." };
+      }
+      case "perplexity": {
+        await perplexitySearch("hello");
+        return { ok: true, detail: "Live check passed — search returned an answer." };
+      }
+      case "gemini": {
+        const r = await geminiChat("Reply with just: ok");
+        return { ok: !!r, detail: "Live check passed — Gemini replied." };
+      }
+      case "grok": {
+        const r = await grokChat("Reply with just: ok");
+        return { ok: !!r, detail: "Live check passed — Grok replied." };
+      }
+      case "deepseek":
+      case "groq": {
+        const r = await oaiCompatChat(serviceId, "Reply with just: ok");
+        return { ok: !!r, detail: `Live check passed — ${OAI_COMPAT[serviceId].label} replied.` };
+      }
+      case "openai": {
+        const r = await fetch("https://api.openai.com/v1/models", {
+          headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!r.ok) throw new Error(`OpenAI error ${r.status}`);
+        return { ok: true, detail: "Live check passed — OpenAI models list loaded." };
+      }
+      case "anthropic": {
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: JSON.stringify({ model: process.env.AI_MODEL || "claude-sonnet-5-5", max_tokens: 1, messages: [{ role: "user", content: "ok" }] }),
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!r.ok) {
+          const t = await r.text().catch(() => "");
+          let d = "";
+          try { d = (JSON.parse(t)?.error?.message) || ""; } catch { d = t; }
+          throw new Error(d ? `Anthropic error ${r.status}: ${d}` : `Anthropic error ${r.status}`);
+        }
+        return { ok: true, detail: "Live check passed — Anthropic replied." };
+      }
+      case "heygen": {
+        const r = await fetch("https://api.heygen.com/v3/avatars?limit=1", {
+          headers: { "X-Api-Key": key },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!r.ok) throw new Error(`HeyGen error ${r.status}`);
+        return { ok: true, detail: "Live check passed — HeyGen avatars loaded." };
+      }
+      case "leonardo": {
+        const r = await fetch("https://cloud.leonardo.ai/api/rest/v1/me", {
+          headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!r.ok) throw new Error(`Leonardo error ${r.status}`);
+        return { ok: true, detail: "Live check passed — Leonardo account loaded." };
+      }
+      case "replicate": {
+        const r = await fetch("https://api.replicate.com/v1/models", {
+          headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!r.ok) throw new Error(`Replicate error ${r.status}`);
+        return { ok: true, detail: "Live check passed — Replicate models list loaded." };
+      }
+      default:
+        return { ok: false, detail: "No live test for this service yet — key is saved, not verified." };
+    }
+  } catch (e: any) {
+    return { ok: false, detail: e?.message || "Live check failed." };
+  }
 }

@@ -35,6 +35,7 @@ export async function transcribe(filePath: string): Promise<{ text: string; segm
     method: "POST",
     headers: { "Authorization": `Bearer ${key}` },
     body: form,
+    signal: AbortSignal.timeout(300_000),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message || `Transcription failed (${r.status}).`);
@@ -83,13 +84,28 @@ ${trimmed}`;
       max_tokens: 4000,
       messages: [{ role: "user", content: prompt }],
     }),
+    signal: AbortSignal.timeout(120_000),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.error?.message || `Highlight analysis failed (${r.status}).`);
+  if (!r.ok) {
+    const msg = j?.error?.message || "";
+    if (r.status === 401) throw new Error("Highlight analysis failed: the AI service key is invalid or expired.");
+    if (r.status === 404) throw new Error(`Highlight analysis failed: the AI model "${process.env.AI_MODEL || "claude-sonnet-5-5"}" was not found — the model ID may be wrong or retired.`);
+    if (r.status === 429) throw new Error("Highlight analysis failed: the AI service is rate-limited right now. Try again in a moment.");
+    throw new Error(msg || `Highlight analysis failed (${r.status}).`);
+  }
   const text = j?.content?.[0]?.text || "[]";
   const clean = text.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
-  const parsed = JSON.parse(clean);
-  if (!Array.isArray(parsed)) throw new Error("Highlight analysis returned an unexpected format.");
+  // Claude sometimes wraps the array in prose despite the prompt — try a
+  // straight parse, then a JSON-substring extraction, before giving up.
+  // An unguarded JSON.parse used to throw a raw SyntaxError into the job
+  // handler, so the clipper just reported "failed" with no usable reason.
+  let parsed: any = null;
+  try { parsed = JSON.parse(clean); } catch {
+    const m = clean.match(/\[[\s\S]*\]/);
+    try { parsed = m ? JSON.parse(m[0]) : null; } catch { parsed = null; }
+  }
+  if (!Array.isArray(parsed)) throw new Error("Highlight analysis returned an unexpected format — the AI answer wasn't usable. Try again.");
   return parsed.map((h: any) => ({
     start: Math.max(0, Math.floor(Number(h.start) || 0)),
     end: Math.max(1, Math.ceil(Number(h.end) || 60)),

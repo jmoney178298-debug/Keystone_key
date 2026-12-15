@@ -15,9 +15,12 @@ AIU is a comprehensive platform designed to automate and streamline online busin
 - Continuous updates included in lifetime plans
 
 ### Pricing Plans
+- **AIU Silver**: $25/month; 10 AI spokesperson videos/month, 5 studio generations/month, 5 leads/day
+- **AIU Gold**: $50/month; 100 AI requests/day, 50 AI spokesperson videos/month, 30 studio generations/month, 50 leads/day, full AI assistant
+- **AIU Platinum**: $75/month; unlimited AI requests, videos, studio generations and leads, plus a 1:1 setup call
+- Monthly plans start with a 7-day trial and a one-time $1.99 setup fee at signup
 - **AIU Lifetime**: $1,999; one-time payment for all features and updates
 - **AIU Partner**: $4,999/year; includes referral commissions and early access
-- Monthly plans with a 7-day free trial
 
 ### How It Works
 - Describe your project in plain words

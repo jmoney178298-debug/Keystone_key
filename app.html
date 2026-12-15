@@ -26,7 +26,7 @@ body{background:var(--ink);color:var(--txt);font:500 15px/1.6 'Inter',system-ui,
 .pill{display:inline-block;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:600;background:var(--panel2);color:var(--stone);border:1px solid var(--line)}
 /* Colorblind-safe: status is never carried by color alone — every status pairs color with an icon glyph and a text label. */
 .st-ok{border-color:var(--lime)!important;color:var(--lime)!important}
-.st-bad{border-color:#f66!important;color:#f66!important}
+.st-bad{border-color:var(--danger)!important;color:var(--danger)!important}
 .st-warn{border-color:#fbbf24!important;color:#fbbf24!important}
 :focus-visible{outline:2px solid var(--blaze);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
@@ -112,7 +112,8 @@ a{color:var(--volt2)}
   #mnav button span{font-size:19px}
   #mnav button.on{color:var(--volt)}
   main{padding-bottom:78px}
-  .side .secnav,.convolist{display:none}
+  .side .secnav{display:flex;flex-direction:row;flex:none}
+  .convolist{display:none}
 }
 </style></head><body>
 <nav class="side" id="side"></nav><main id="main"></main>
@@ -122,14 +123,14 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money=n=>'$'+(n||0).toLocaleString();
 const usd=c=>'$'+(c/100).toFixed(2);
-async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))}}
+async function api(path,body,method){const r=await fetch(path,{method:method||(body?'POST':'GET'),headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))}}
 function cp(t){try{navigator.clipboard.writeText(t);toast('Copied')}catch(e){prompt('Copy:',t)}}
-function toast(t){const d=document.createElement('div');d.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1B2440;border:1px solid rgba(255,255,255,.15);color:#e9edf0;padding:10px 20px;border-radius:999px;font-size:14px;z-index:99';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
+function toast(t){const d=document.createElement('div');d.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid rgba(255,255,255,.15);color:#e9edf0;padding:10px 20px;border-radius:999px;font-size:14px;z-index:99';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
 
-let view='chat', isAdmin=false, planLabel='basic', signedIn=false;
+let view='chat', isAdmin=false, signedIn=false;
 let msgs=[], chatId=null, convos=[];
 let artifact=null; // {name, code}
-let limits={plan:'basic',limit:20,used:0};
+let limits={plan:'basic',limit:0,used:0};
 const dshort=t=>{try{return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})}catch(e){return''}};
 
 function renderSide(){
@@ -217,7 +218,7 @@ function vChat(){
   <div class="chips">${CHIPS.map(c=>`<button class="chip" onclick="sendChat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('')}</div>
   <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${pills}</div>`}).join('')||welcomeHtml()}</div>
   <div id="artifact"></div>
-  <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
+  <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
   </div>`;
 }
 function togglePlus(e){e.stopPropagation();const m=document.getElementById('plusMenu');const open=m.style.display!='none';document.querySelectorAll('.plusmenu').forEach(x=>x.style.display='none');m.style.display=open?'none':'grid';if(!open)setTimeout(()=>document.addEventListener('click',function c(){m.style.display='none';document.removeEventListener('click',c)}),10)}
@@ -391,7 +392,7 @@ async function funPublish(id,status){const r=await api('/api/funnels/'+id+'/publ
 function vFunnels(){return `<div class="fade"><h1>Fun<i>nels</i> & Leads</h1><p class="sub">Your lead funnels and the customers they capture. Build here, or just ask in Chat.</p><div class="card"><b>Quick builder</b><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><input id="fnBiz" placeholder="Business name" style="flex:1;min-width:150px"><input id="fnInd" placeholder="Industry (e.g. roofing)" style="flex:1;min-width:150px"><button class="btn lime" onclick="funCreate()">Build funnel</button></div></div><div id="funbody">${funListHtml()}</div></div>`}
 function vVideos(){return `<div class="fade"><h1>Vid<i>eos</i></h1><p class="sub">AI spokesperson videos for your business.</p><div class="card"><b>New video</b><textarea id="vidScript" placeholder="Write what your spokesperson should say..." style="min-height:80px;margin-top:8px"></textarea><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><select id="vidFormat" style="max-width:180px"><option value="landscape">Landscape 16:9</option><option value="portrait">Portrait 9:16</option><option value="square">Square 1:1</option></select><button class="btn lime" onclick="vidCreate()">Render video</button></div></div><div id="vidbody">${vidListHtml()}</div></div>`}
 function vStudio(){return `<div class="fade"><h1>Stu<i>dio</i></h1><p class="sub">Images, voiceovers, and background removal.</p><div class="card"><b>Create an image</b><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><input id="stPrompt" placeholder="Describe the image..." style="flex:1;min-width:200px"><button class="btn lime" onclick="studioImage()">Generate</button></div></div><div class="card"><b>Voiceover</b><textarea id="stText" placeholder="Text to speak..." style="min-height:60px;margin-top:8px"></textarea><div class="row" style="margin-top:8px"><button class="btn lime" onclick="studioTts()">Generate voiceover</button></div></div><div class="card"><b>Remove a background</b><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><input id="stBgUrl" placeholder="Paste an image URL..." style="flex:1;min-width:200px"><button class="btn lime" onclick="studioBg()">Remove background</button></div></div><div id="studiobody">${studioListHtml()}</div></div>`}
-function vTools(){return `<div class="fade"><h1>AI <i>Tools</i></h1><p class="sub">${isAdmin?'The AI services wired into your assistant. Connect or update keys here.':'The AI services powering your assistant.'}</p><div id="toolsbody">${toolsHtml()}</div></div>`}
+function vTools(){return `<div class="fade"><h1>AI <i>Tools</i></h1><p class="sub">${isAdmin?'The AI services wired into your assistant. Connect or update keys here.':'The AI services powering your assistant.'}</p><div id="toolsbody">${toolsHtml()}</div><div class="card"><b>AI subscription tracker</b><p class="sub" style="margin:6px 0 12px">Every AI tool you pay for, in one place — never get surprised by a renewal again.</p><div class="row" style="gap:8px;flex-wrap:wrap"><input id="subName" placeholder="Service name" style="flex:1;min-width:140px"><input id="subPlan" placeholder="Plan" style="flex:1;min-width:100px"><input id="subCost" placeholder="Cost $/mo" inputmode="decimal" style="flex:1;min-width:90px"><select id="subCycle" style="max-width:130px"><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="trial">Trial</option><option value="one_time">One-time</option></select><input id="subRenew" type="date" style="flex:1;min-width:140px"><input id="subCancel" placeholder="Cancel page URL" style="flex:1;min-width:160px"><input id="subNotes" placeholder="Notes (optional)" style="flex:1;min-width:140px"><button class="btn lime" onclick="subAdd()">Track it</button></div><div id="subsbody" style="margin-top:12px">${subsHtml()}</div></div></div>`}
 function vAff(){return `<div class="fade"><h1>Affi<i>liates</i></h1><p class="sub">Share your link and earn on every subscriber — climb from 15% to a lifetime 50%.</p><div id="affbody">${affBodyHtml()}</div></div>`}
 /* ---------- AI Tools hub ---------- */
 let TOOLS_SVCS=[];
@@ -403,10 +404,24 @@ function toolsHtml(){
     const badge=isAdmin?(s.connected?'<span class="pill st-ok">✓ Connected</span>':'<span class="pill st-bad">✕ Not connected</span>'):'';
     const tools=(s.tools||[]).map(t=>`<span class="pill" style="font-size:11px">${t}</span>`).join(' ');
     let action='';
-    if(isAdmin&&s.builtin){action=`<p class="sub" style="margin-top:8px">Key: <code>${s.envVar||''}</code> (server)</p>`}
+    // Server-managed keys (builtin, or an env var set for a pluggable
+    // service) can't be updated or removed from here — the env var wins
+    // over anything saved, so showing Update/Remove would be a lie.
+    if(isAdmin&&(s.builtin||s.source==='env')){action=`<p class="sub" style="margin-top:8px">Key: <code>${s.envVar||''}</code> (server)</p>`}
     else if(s.connected&&isAdmin){action=`<div class="row" style="margin-top:8px;gap:8px"><input id="key-${s.id}" type="password" placeholder="Paste new key to update..." style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt)"><button class="btn" onclick="saveKey('${s.id}')">Update</button><button class="btn" onclick="delKey('${s.id}')">Remove</button></div>`}
     else if(!s.connected&&isAdmin){action=`<div class="row" style="margin-top:8px;gap:8px"><input id="key-${s.id}" type="password" placeholder="Paste API key..." style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt)"><button class="btn lime" onclick="saveKey('${s.id}')">Connect</button></div><p class="sub" style="margin-top:6px">Get a key: ${s.keyHint}</p>`}
-    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><b>${s.name}</b>${badge}</div><p class="sub">${s.description}</p><div style="margin:8px 0">${tools}</div>${action}</div>`;
+    // Live test + per-service try-it box (admin only — the search/chat
+    // endpoints are unmetered, so only the owner gets to burn credits
+    // here). "Connected" only means a key exists; the test makes one real
+    // call so a dead key shows up here instead of at use time.
+    let test='';
+    if(isAdmin&&s.connected){
+      test=`<div style="margin-top:10px"><button class="btn" onclick="testSvc('${s.id}')">Test connection</button> <span id="test-${s.id}" class="sub"></span></div>`;
+      if(s.category==='Search')test+=`<div style="margin-top:8px"><div class="row" style="gap:8px"><input id="pxQ-${s.id}" placeholder="Ask something to test ${s.name}..." style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt)"><button class="btn" onclick="pxSearch('${s.id}')">Search</button></div><div id="pxOut-${s.id}"></div></div>`;
+      else if(s.category==='Chat'&&['gemini','grok','deepseek','groq'].includes(s.id))test+=`<div style="margin-top:8px"><div class="row" style="gap:8px"><input id="alt-${s.id}" placeholder="Say something to test ${s.name}..." style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt)"><button class="btn" onclick="altChat('${s.id}')">Send</button></div><div id="altout-${s.id}"></div></div>`;
+      else if(s.id==='elevenlabs')test+=`<div style="margin-top:8px"><div class="row" style="gap:8px"><input id="xiText" placeholder="Text to speak with the premium voice..." style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--txt)"><button class="btn" onclick="xiTts()">Speak</button></div><p class="sub" style="margin-top:6px">Uses your saved assistant voice. The file lands in Studio jobs.</p></div>`;
+    }
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><b>${s.name}</b>${badge}</div><p class="sub">${s.description}</p><div style="margin:8px 0">${tools}</div>${action}${test}</div>`;
   };
   return CATS.map(cat=>{
     const list=TOOLS_SVCS.filter(s=>(s.category||'Chat')===cat);
@@ -414,11 +429,12 @@ function toolsHtml(){
     return `<h3 style="margin:18px 0 8px;color:var(--stone);font-size:13px;letter-spacing:.08em;text-transform:uppercase">${cat}</h3>`+list.map(card).join('');
   }).join('')+TOOLS_SVCS.filter(s=>CATS.indexOf(s.category||'Chat')<0).map(card).join('');
 }
-async function saveKey(id){const i=document.getElementById('key-'+id);if(!i.value.trim()){toast('Paste the API key first.');return}const r=await api('/api/integrations/'+id,{apiKey:i.value.trim()});if(r.ok){toast('Connected!');toolsLoad()}else toast(r.data.error||'Could not save key.')}
-async function delKey(id){if(!confirm('Remove this integration?'))return;const r=await api('/api/integrations/'+id,null,'DELETE');if(r.ok){toast('Removed.');toolsLoad()}else toast('Could not remove.')}
-/* Premium voice + AI search + alt chat (visible when connected) */
+async function saveKey(id){const i=document.getElementById('key-'+id);if(!i.value.trim()){toast('Paste the API key first.');return}const r=await api('/api/integrations/'+id,{apiKey:i.value.trim()});if(r.ok){toast(r.data.verified?'Connected and verified!':'Key saved, but the live check failed: '+(r.data.verifyDetail||'unknown reason'));toolsLoad()}else toast(r.data.error||'Could not save key.')}
+async function delKey(id){if(!confirm('Remove this integration?'))return;const r=await api('/api/integrations/'+id,null,'DELETE');if(r.ok){toast('Removed.');toolsLoad()}else toast(r.data.error||'Could not remove.')}
+async function testSvc(id){const el=document.getElementById('test-'+id);if(el)el.textContent='Testing...';const r=await api('/api/integrations/'+id+'/test',{});if(!r.ok){if(el)el.textContent='Test failed.';return}if(el)el.innerHTML=r.data.ok?'<span style="color:var(--lime)">✓ Verified — '+esc(r.data.detail||'')+'</span>':'<span style="color:#FF6B6B">✕ '+esc(r.data.detail||'Check failed.')+'</span>'}
+/* Premium voice + AI search + alt chat (admin test boxes in Integrations) */
 async function xiTts(){const t=document.getElementById('xiText');if(!t.value.trim()){toast('Enter text first.');return}toast('Generating premium voiceover...');const r=await api('/api/integrations/elevenlabs/tts',{text:t.value});if(r.ok){t.value='';studioLoad();toast('Voiceover ready — check Studio jobs.')}else toast(r.data.error||'Voiceover failed.')}
-async function pxSearch(){const q=document.getElementById('pxQ');if(!q.value.trim()){toast('Enter a question.');return}const out=document.getElementById('pxOut');out.innerHTML='<p class="sub">Searching...</p>';const r=await api('/api/integrations/tavily/search',{query:q.value});if(r.ok){const cites=(r.data.citations||[]).map(c=>`<a href="${c}" target="_blank" style="color:var(--lime)">${c}</a>`).join('<br>');out.innerHTML=`<div class="card" style="margin-top:8px"><p>${(r.data.answer||'').replace(/\n/g,'<br>')}</p>${cites?'<p class="sub" style="margin-top:8px"><b>Sources:</b><br>'+cites+'</p>':''}</div>`}else out.innerHTML=`<p class="sub">${r.data.error||'Search failed.'}</p>`}
+async function pxSearch(svc){const q=document.getElementById('pxQ-'+svc);if(!q||!q.value.trim()){toast('Enter a question.');return}const out=document.getElementById('pxOut-'+svc);out.innerHTML='<p class="sub">Searching...</p>';const r=await api('/api/integrations/'+svc+'/search',{query:q.value});if(r.ok){const cites=(r.data.citations||[]).map(c=>`<a href="${c}" target="_blank" style="color:var(--lime)">${c}</a>`).join('<br>');out.innerHTML=`<div class="card" style="margin-top:8px"><p>${(r.data.answer||'').replace(/\n/g,'<br>')}</p>${cites?'<p class="sub" style="margin-top:8px"><b>Sources:</b><br>'+cites+'</p>':''}</div>`}else out.innerHTML=`<p class="sub">${r.data.error||'Search failed.'}</p>`}
 async function altChat(svc){const i=document.getElementById('alt-'+svc);if(!i.value.trim()){toast('Enter a message.');return}const out=document.getElementById('altout-'+svc);out.innerHTML='<p class="sub">Thinking...</p>';const r=await api('/api/integrations/'+svc+'/chat',{prompt:i.value});if(r.ok){out.innerHTML=`<div class="card" style="margin-top:8px"><p>${(r.data.reply||'').replace(/\n/g,'<br>')}</p></div>`;i.value=''}else out.innerHTML=`<p class="sub">${r.data.error||'Chat failed.'}</p>`}
 /* ---------- AI subscription tracker ---------- */
 let SUBS=[];
@@ -469,9 +485,10 @@ async function sendIdea(){const t=document.getElementById('ideaTitle'),b=documen
 let BILL=null;
 async function billLoad(){const r=await api('/api/billing/status');BILL=r.ok?r.data:null;const b=document.getElementById('billbody');if(b&&view=='bill')b.innerHTML=billBodyHtml()}
 function planName(s){return {none:'No plan yet',partner:'Partner',lifetime:'Lifetime',active:'Subscription',trialing:'Trial',incomplete:'Payment incomplete',incomplete_expired:'Payment expired',past_due:'Past due',canceled:'Canceled',unpaid:'Unpaid',paused:'Paused'}[s]||s}
+const PLAN_LABEL={basic:'Silver — $25/mo',pro:'Gold — $50/mo',proplus:'Platinum — $75/mo',lifetime:'Lifetime — $1,999 once',partner:'Partner — $4,999/yr',none:'No plan yet'};
 function billBodyHtml(){const b=BILL;
-  return b?`${!b.active&&!b.isAdmin?(b.setupFeeRequired&&!b.setupFeePaid?`<div class="card"><b>One-time setup fee — $1.99</b><p style="color:var(--stone)">Charged once at signup. It's non-refundable and kept even if you cancel the trial. Pay it, then pick your plan and your 7-day trial starts.</p><div class="row" style="margin-top:10px"><button class="btn lime" onclick="paySetupFee()">Pay $1.99 setup fee</button></div></div>`:`<div class="card"><b>Subscribe monthly</b><p style="color:var(--stone)">7-day trial, then monthly. Cancel any time.${b.setupFeeRequired?' Your $1.99 setup fee is paid — it will not be charged again.':''}</p><div class="row" style="margin-top:10px">${['basic','pro','proplus'].map(p=>`<button class="btn ghost" onclick="checkout('${p}')">${p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div><p style="color:var(--stone);font-size:12px;margin-top:10px">All sales final — no refunds. Trials auto-convert to paid unless cancelled before they end.</p></div>`):''}
-  <div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:20px">${esc(b.isAdmin?'Owner':planName(b.status))}</b><div style="color:var(--stone)">${b.isAdmin?'Owner account — full access, never billed.':b.active?'Your plan is active.':'No active subscription yet.'}</div></div><span class="pill"><span class="dot ${b.active?'':'off'}"></span>${b.active?'Active':'Inactive'}</span></div>
+  return b?`${!b.active&&!b.isAdmin?(b.setupFeeRequired&&!b.setupFeePaid?`<div class="card"><b>One-time setup fee — $1.99</b><p style="color:var(--stone)">Charged once at signup. It's non-refundable and kept even if you cancel the trial. Pay it, then pick your plan and your 7-day trial starts.</p><div class="row" style="margin-top:10px"><button class="btn lime" onclick="paySetupFee()">Pay $1.99 setup fee</button></div></div>`:`<div class="card"><b>Subscribe monthly</b><p style="color:var(--stone)">7-day trial, then monthly. Cancel any time.${b.setupFeeRequired?' Your $1.99 setup fee is paid — it will not be charged again.':''}</p><div class="row" style="margin-top:10px">${[['basic','Silver — $25/mo'],['pro','Gold — $50/mo'],['proplus','Platinum — $75/mo']].map(([p,label])=>`<button class="btn ghost" onclick="checkout('${p}')">${label}</button>`).join('')}</div><p style="color:var(--stone);font-size:12px;margin-top:10px">All sales final — no refunds. Trials auto-convert to paid unless cancelled before they end.</p></div>`):''}
+  <div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:20px">${esc(b.isAdmin?'Owner':(PLAN_LABEL[b.plan]||planName(b.status)))}</b><div style="color:var(--stone)">${b.isAdmin?'Owner account — full access, never billed.':b.active?(b.status==='trialing'?'Trial — converts to paid unless cancelled'+(b.currentPeriodEnd?' on '+dshort(b.currentPeriodEnd):'')+'.':'Your plan is active.'+(b.currentPeriodEnd?' Renews '+dshort(b.currentPeriodEnd)+'.':'')):'No active subscription yet.'}</div></div><span class="pill"><span class="dot ${b.active?'':'off'}"></span>${b.active?'Active':'Inactive'}</span></div>
   <div class="row" style="margin-top:14px"><button class="btn lime" onclick="buyLifetime()">Lifetime access — $1,999</button><button class="btn" onclick="buyPartner()">Partner — $4,999/yr</button>${b.status!='none'&&!b.isAdmin?'<button class="btn ghost" onclick="portal()">Manage billing</button>':''}</div></div>`
   :'<div class="card">Loading...</div>';
 }
@@ -605,7 +622,7 @@ function openSettings(){
     </div>`;
     document.body.appendChild(bg);
     bg.addEventListener('click',e=>{if(e.target===bg)closeSettings()});
-    document.getElementById('avPresets').innerHTML=AVATAR_PRESETS.map((s,i)=>`<img class="preset-av" data-i="${i}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}" onclick="pickPresetAvatar(${i})" title="Use this avatar">`).join('');
+    document.getElementById('avPresets').innerHTML=AVATAR_PRESETS.map((s,i)=>`<img class="preset-av" data-i="${i}" alt="Avatar option ${i+1}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}" onclick="pickPresetAvatar(${i})" title="Use this avatar">`).join('');
   }
   fillPersonality();
   if(typeof toolsLoad==='function')toolsLoad();
@@ -631,19 +648,19 @@ async function pickPresetAvatar(i){
 function render(){
   renderSide();
   $('#main').innerHTML=({chat:vChat,funnels:vFunnels,videos:vVideos,studio:vStudio,tools:vTools,aff:vAff,bill:vBill,admin:vAdmin})[view]();
-  document.querySelectorAll('#mnav button').forEach(b=>b.classList.toggle('on',(b.dataset.v=='aff'&&view=='aff')||(b.dataset.v=='chat'&&view=='chat')));
+  document.querySelectorAll('#mnav button').forEach(b=>b.classList.toggle('on',(b.dataset.v=='aff'&&view=='aff')||(b.dataset.v=='home'&&view=='chat'&&!chatId)||(b.dataset.v=='chat'&&view=='chat'&&!!chatId)));
   if(view=='chat'){renderArtifact();const l=$('#chatlog');if(l)l.scrollTop=l.scrollHeight}
   if(view=='funnels')funLoad().then(()=>{const b=document.getElementById('funbody');if(b)b.innerHTML=funListHtml()});
   if(view=='videos')vidLoad();
   if(view=='studio')studioLoad();
-  if(view=='tools')toolsLoad();
+  if(view=='tools'){toolsLoad();subsLoad()}
   if(view=='aff')affLoad();
   if(view=='bill')billLoad();
   if(view=='admin')admLoad();
 }
 (async function(){
   const b=await api('/api/billing/status');
-  if(b.ok&&b.data){isAdmin=!!b.data.isAdmin;planLabel=b.data.status;signedIn=true}
+  if(b.ok&&b.data){isAdmin=!!b.data.isAdmin;signedIn=true}
   if(b.ok&&b.data&&!b.data.active&&!b.data.isAdmin)view='bill';
   const lim=await api('/api/assistant/limits'); if(lim.ok)limits=lim.data;
   await loadAssistantName();
@@ -716,7 +733,7 @@ function openVoicePanel(){
   if(!bg){
     bg=document.createElement('div');bg.id='voiceModal';bg.className='modal-bg';bg.style.display='none';
     bg.innerHTML=`<div class="modal">
-      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Your assistant's voice</h2><button class="btn ghost" onclick="closeVoicePanel()">✕</button></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Your assistant's voice</h2><button class="btn ghost" aria-label="Close voice panel" onclick="closeVoicePanel()">✕</button></div>
       <p class="sub">Pick a stock voice — or clone <b>your own</b> and every reply, greeting, and voiceover sounds like you. Tap 🔊 on any message to hear it.</p>
       <div class="setsec"><h3>Voice</h3>
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
@@ -810,12 +827,12 @@ function speakMsg(i,btn){
   speakText(stripOptions(m.content),btn);
 }
 let speakingAudio=null;
-async function speakText(text,btn){
+async function speakText(text,btn,voiceOpts){
   try{
     // If already speaking, stop it (toggle off)
     if(speakingAudio){speakingAudio.pause();speakingAudio=null;document.querySelectorAll('#chatlog button[title="Listen"]').forEach(b=>b.textContent='🔊');const pv=document.querySelector('[onclick="previewVoice()"]');if(pv)pv.innerHTML='🔊 Preview voice';return}
     if(btn)btn.textContent='⏳';
-    const r=await fetch('/api/assistant/speak',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({text})});
+    const r=await fetch('/api/assistant/speak',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({text,...(voiceOpts||{})})});
     if(!r.ok){const j=await r.json().catch(()=>({}));toast(j.error||'Voice failed.');if(btn)btn.textContent='🔊';return}
     const blob=await r.blob();
     const url=URL.createObjectURL(blob);
@@ -837,10 +854,10 @@ async function previewVoice(){
   const vp=document.getElementById('pVoiceProvider').value;
   const v=vp=='elevenlabs'?document.getElementById('pElVoice').value:document.getElementById('pVoice').value;
   const name=document.getElementById('pName').value.trim()||'your assistant';
-  // Temporarily save the voice so the preview uses it
-  await api('/api/settings',{assistantName:document.getElementById('pName').value.trim()||'Assistant',personality:document.getElementById('pPersonality').value,character:'',filter:document.getElementById('pFilter').value,voiceProvider:vp,voice:v});
-  ASSISTANT_PERSONALITY.voiceProvider=vp;ASSISTANT_PERSONALITY.voice=v;
-  speakText(`Hey, I'm ${name}. This is what I sound like.`,document.querySelector('[onclick="previewVoice()"]'));
+  // Preview the selected voice WITHOUT saving settings first — the old
+  // version POSTed /api/settings, so even a cancelled preview changed the
+  // saved voice. The speak endpoint takes per-request overrides instead.
+  speakText(`Hey, I'm ${name}. This is what I sound like.`,document.querySelector('[onclick="previewVoice()"]'),{provider:vp,voice:v});
 }
 async function uploadAvatar(){const f=document.getElementById('avatarFile').files[0];if(!f){toast('Choose an image first.');return}if(f.size>2*1024*1024){toast('Image must be under 2MB.');return}const fd=new FormData();fd.append('avatar',f);toast('Uploading...');const r=await fetch('/api/settings/avatar',{method:'POST',body:fd,credentials:'include'});const j=await r.json().catch(()=>({}));if(r.ok){ASSISTANT_PERSONALITY.hasAvatar=true;updatePresence();fillPersonality();toast('Avatar updated!')}else toast(j.error||'Upload failed.')}
 async function removeAvatar(){const r=await api('/api/settings/avatar',null,'DELETE');if(r.ok){ASSISTANT_PERSONALITY.hasAvatar=false;updatePresence();fillPersonality();toast('Avatar removed.')}}
@@ -867,7 +884,11 @@ const PLANS=[
 ];
 function showUpgrade(plan,reason){
   if(document.getElementById('upModal'))return;
-  const cur=PLANS.findIndex(p=>p.id===plan);
+  // The call sites pass an error-JSON object or nothing — never a plan id.
+  // Derive the current plan from the loaded limits instead, so a Silver
+  // user is offered Gold, not Lifetime.
+  const curPlan=(typeof plan==='string'&&PLANS.some(p=>p.id===plan))?plan:(limits.plan||'basic');
+  const cur=PLANS.findIndex(p=>p.id===curPlan);
   const next=cur>=0&&cur<PLANS.length-1?PLANS[cur+1]:PLANS[PLANS.length-1];
   const title=reason==='inactive'?'Your plan is not active':'You hit your daily AI limit';
   const sub=reason==='inactive'
@@ -891,7 +912,7 @@ function showUpgrade(plan,reason){
   document.body.appendChild(m);
   m.addEventListener('click',e=>{if(e.target===m)m.remove()});
 }
-function goBill(){document.getElementById('upModal')?.remove();show('bill');billLoad();}
+function goBill(){document.getElementById('upModal')?.remove();setView('bill');billLoad();}
 
 /* ---------- PWA: service worker + quiet install button (no popup) ---------- */
 if('serviceWorker' in navigator){navigator.serviceWorker.register('/pwa/sw.js').catch(()=>{})}

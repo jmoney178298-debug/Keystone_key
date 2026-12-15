@@ -10,6 +10,16 @@ import { lifetimeAccess, partnerAccess, setupFees, subscriptions } from "./schem
 const OWNER = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
 const app = new Hono();
 
+/** Loud startup warning for missing env vars. A missing price or webhook
+ * secret used to fail silently — free trials with no $1.99 fee, webhooks
+ * 400ing, house commissions stopping — with nothing in the logs. This
+ * doesn't refuse to start (some vars are legitimately optional), but a
+ * deploy with these lines in the log needs a Render env fix, not a shrug. */
+const REQUIRED_ENV = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_BASIC", "STRIPE_PRICE_PRO", "STRIPE_PRICE_PROPLUS", "STRIPE_PRICE_SETUP_FEE", "STRIPE_PRICE_LIFETIME", "STRIPE_PRICE_PARTNER_YEARLY", "OWNER_EMAIL", "BETTER_AUTH_SECRET", "APP_URL"];
+for (const v of REQUIRED_ENV) {
+  if (!process.env[v]) console.error(`[env] WARNING: ${v} is not set — ${v === "STRIPE_PRICE_SETUP_FEE" ? "the $1.99 setup-fee gate is OFF (free trials)" : v === "STRIPE_WEBHOOK_SECRET" ? "Stripe webhooks will fail signature checks" : v === "OWNER_EMAIL" ? "no owner account (admin + house commissions disabled)" : v === "BETTER_AUTH_SECRET" ? "sessions may reset on every deploy and stored integration keys may become undecryptable" : "this feature is disabled"}. Set it in Render env.`);
+}
+
 app.get("/health", (c) => c.text("ok"));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 app.route("/", keystone);
@@ -23,7 +33,7 @@ app.get("/app/billing", (c) => {
 
 app.get("/app", async (c) => {  const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.redirect("/#login");
-  const isOwner = OWNER !== "" && session.user.email.toLowerCase() === OWNER;
+  const isOwner = OWNER !== "" && (session.user.email ?? "").toLowerCase() === OWNER;
   if (!isOwner) {
     const [part] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, session.user.id));
     const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, session.user.id));
@@ -77,14 +87,14 @@ app.get("/founder.jpg", (c) => {
 });
 app.get("/sitemap.xml", async (c) => {
   // Dynamic sitemap: homepage + every synced blog post.
-  let urls = `  <url><loc>https://www.getaiu.online/</loc><lastmod>2026-10-12</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
+  let urls = `  <url><loc>https://www.getaiu.online/</loc><lastmod>2026-12-08</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
   urls += `  <url><loc>https://www.getaiu.online/blog</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
   try {
     const { db } = await import("./db");
     const { blgPosts } = await import("./schema");
     const posts = await db.select({ slug: blgPosts.slug, updatedAt: blgPosts.updatedAt }).from(blgPosts);
     for (const p of posts) {
-      const lastmod = p.updatedAt ? new Date(p.updatedAt).toISOString().slice(0, 10) : "2026-10-12";
+      const lastmod = p.updatedAt ? new Date(p.updatedAt).toISOString().slice(0, 10) : "2026-12-08";
       urls += `  <url><loc>https://www.getaiu.online/blog/${p.slug}</loc><lastmod>${lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
     }
   } catch { /* sitemap still serves the homepage */ }

@@ -54,25 +54,55 @@ export async function textToSpeech(text: string, voice = "alloy", speed = 1.0): 
   return Buffer.from(await r.arrayBuffer());
 }
 
+/** Download a response body with a byte cap (avoids unbounded downloads). */
+async function downloadCapped(r: Response, maxBytes: number, what: string): Promise<Buffer> {
+  const len = Number(r.headers.get("content-length") || 0);
+  if (len > maxBytes) throw new Error(`${what} is too large (over ${Math.round(maxBytes / 1024 / 1024)} MB).`);
+  const reader = r.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error(`${what} is too large (over ${Math.round(maxBytes / 1024 / 1024)} MB).`); }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Map a Leonardo HTTP failure to an actionable message. */
+function leonardoError(status: number, detail: string): Error {
+  const d = detail ? ` ${detail}` : "";
+  if (status === 401 || status === 403) return new Error("Leonardo key is invalid or expired. Re-enter the key in AI Tools → Integrations.");
+  if (status === 402) return new Error("Leonardo is out of credits — add credits on the Leonardo dashboard.");
+  if (status === 429) return new Error("Leonardo rate limit hit. Try again in a moment.");
+  return new Error(`Leonardo error ${status}.${d}`);
+}
+
 /** Remove the background from an image URL via Leonardo AI. Returns PNG bytes. */
 export async function removeBackground(imageUrl: string): Promise<Buffer> {
   const key = process.env.LEONARDO_API_KEY;
   if (!key) throw new Error("Background removal is not connected yet.");
   const auth = { "authorization": `Bearer ${key}`, "Content-Type": "application/json" };
-  // 1. Download the source image.
-  const src = await fetch(imageUrl);
+  // 1. Download the source image (capped at 10 MB, 60 s).
+  const src = await fetch(imageUrl, { signal: AbortSignal.timeout(60_000) });
   if (!src.ok) throw new Error("Could not download the source image.");
-  const bytes = Buffer.from(await src.arrayBuffer());
-  // 2. Get a Leonardo upload slot.
+  const bytes = await downloadCapped(src, 10 * 1024 * 1024, "Source image");
+  // 2. Get a Leonardo upload slot. The init response status must be checked:
+  // a 401/429 used to fall through to the misleading "upload init failed".
   const init = await fetch("https://cloud.leonardo.ai/api/rest/v2/init-image", {
     method: "POST", headers: auth, body: JSON.stringify({ extension: "png" }),
+    signal: AbortSignal.timeout(30_000),
   });
   const initJ = await init.json().catch(() => ({}));
+  if (!init.ok) throw leonardoError(init.status, String(initJ?.error?.message || initJ?.error || "").slice(0, 200));
   const uploadUrl = initJ?.uploadInitImage?.url;
   const imageId = initJ?.uploadInitImage?.id;
   if (!uploadUrl || !imageId) throw new Error("Leonardo upload init failed.");
   // 3. Upload the image bytes.
-  const up = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "image/png" }, body: bytes });
+  const up = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "image/png" }, body: bytes, signal: AbortSignal.timeout(60_000) });
   if (!up.ok) throw new Error("Leonardo image upload failed.");
   // 4. Run synchronous background removal.
   const gen = await fetch("https://cloud.leonardo.ai/api/rest/v2/generationssync", {
@@ -84,12 +114,14 @@ export async function removeBackground(imageUrl: string): Promise<Buffer> {
         guidances: { image_reference: [{ image: { id: imageId, type: "UPLOADED" } }] },
       },
     }),
+    signal: AbortSignal.timeout(120_000),
   });
   const genJ = await gen.json().catch(() => ({}));
   const outUrl = genJ?.generations?.[0]?.url || genJ?.url;
-  if (!gen.ok || !outUrl) throw new Error(genJ?.error || "Leonardo background removal failed.");
+  if (!gen.ok) throw leonardoError(gen.status, String(genJ?.error?.message || genJ?.error || "").slice(0, 200));
+  if (!outUrl) throw new Error("Leonardo background removal failed.");
   // 5. Download the result.
-  const out = await fetch(outUrl);
+  const out = await fetch(outUrl, { signal: AbortSignal.timeout(60_000) });
   if (!out.ok) throw new Error("Could not download the result image.");
-  return Buffer.from(await out.arrayBuffer());
+  return downloadCapped(out, 10 * 1024 * 1024, "Result image");
 }

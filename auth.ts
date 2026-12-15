@@ -10,6 +10,14 @@ import { account, session, user, verification } from "./schema";
 
 function authSecret() {
   if (process.env.BETTER_AUTH_SECRET) return process.env.BETTER_AUTH_SECRET;
+  // On Render the filesystem is ephemeral: a generated secret written to
+  // disk vanishes on redeploy, invalidating every session AND making all
+  // stored integration keys undecryptable. Fail fast in production
+  // instead of silently generating one. (Local dev still gets a file
+  // secret so the app runs without env setup.)
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET is not set. Set it in Render env — sessions and stored integration keys depend on it staying stable across deploys.");
+  }
   const file = path.join(path.dirname(dbPath), ".auth-secret");
   if (fs.existsSync(file)) return fs.readFileSync(file, "utf8").trim();
   const s = crypto.randomBytes(32).toString("hex");
@@ -38,16 +46,29 @@ async function sendResetPasswordEmail(to: string, token: string) {
   }
   const from = process.env.NOTIFY_FROM || "AIU <notifications@getaiu.online>";
   const resetUrl = `${APP_URL}/#reset?token=${encodeURIComponent(token)}`;
-  await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from,
-      to,
-      subject: "Reset your AIU password",
-      text: `You asked to reset your AIU password. Click the link below (valid for 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, ignore this email — your password stays the same.`,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from,
+        to,
+        subject: "Reset your AIU password",
+        text: `You asked to reset your AIU password. Click the link below (valid for 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, ignore this email — your password stays the same.`,
+      }),
+    });
+  } catch (e: any) {
+    console.error("[auth] password-reset email network error for", to, String(e?.message || ""));
+    return;
+  }
+  if (!res.ok) {
+    // A failed send used to be silent — the user just never got the email
+    // and had no way to know why. Log it loudly (status + reason); the
+    // usual cause is an unverified sender domain in Resend.
+    const body = await res.text().catch(() => "");
+    console.error("[auth] password-reset email FAILED for", to, "status", res.status, body.slice(0, 300));
+  }
 }
 
 /** Social providers are env-gated: a button only appears when its credentials are set.
@@ -94,7 +115,7 @@ export const auth = betterAuth({
     provider: "sqlite",
     schema: { user, session, account, verification },
   }),
-  baseURL: process.env.APP_URL,
+  baseURL: process.env.APP_URL || "https://www.getaiu.online",
   secret: authSecret(),
   trustedOrigins: TRUSTED_ORIGINS,
   advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },

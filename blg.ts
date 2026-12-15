@@ -12,9 +12,15 @@ export function blgConfigured(): boolean {
 async function blgFetch(path: string): Promise<any> {
   const key = process.env.BABYLOVEGROWTH_API_KEY;
   if (!key) throw new Error("BabyLoveGrowth is not connected yet (API key not configured).");
-  const res = await fetch(`${BLG_BASE}${path}`, {
-    headers: { "X-API-Key": key, "Content-Type": "application/json" },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BLG_BASE}${path}`, {
+      headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e: any) {
+    throw new Error(`BabyLoveGrowth request failed: ${e?.message || "network error"}`);
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`BabyLoveGrowth API error ${res.status}: ${body.slice(0, 200)}`);
@@ -67,19 +73,25 @@ export async function blgUpsertArticle(db: any, blgPosts: any, id: string | numb
 /**
  * Sync articles from BabyLoveGrowth into the local blg_posts table.
  * Upserts idempotently by slug: new slugs insert, existing slugs update.
- * Returns { inserted, updated }.
+ * Returns { inserted, updated, failed } — failed articles used to be
+ * swallowed silently (a sync could report "50 inserted" while 3 articles
+ * quietly never landed). Callers should surface failed.length.
  */
-export async function blgSyncArticles(db: any, blgPosts: any, limit = 50): Promise<{ inserted: number; updated: number }> {
+export async function blgSyncArticles(db: any, blgPosts: any, limit = 50): Promise<{ inserted: number; updated: number; failed: Array<{ id: string | number; error: string }> }> {
   const list = await blgListArticles(limit, 0);
   const items: any[] = Array.isArray(list) ? list : list?.articles ?? list?.data ?? [];
   let inserted = 0, updated = 0;
+  const failed: Array<{ id: string | number; error: string }> = [];
   for (const summary of items) {
     const id = summary.id ?? summary.article_id;
     if (id == null) continue;
     try {
       const r = await blgUpsertArticle(db, blgPosts, id);
       if (r === "inserted") inserted++; else updated++;
-    } catch { /* skip one bad apple, keep syncing */ }
+    } catch (e: any) {
+      // Skip one bad apple, keep syncing — but record it.
+      failed.push({ id, error: String(e?.message || "unknown error").slice(0, 200) });
+    }
   }
-  return { inserted, updated };
+  return { inserted, updated, failed };
 }

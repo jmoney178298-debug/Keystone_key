@@ -54,7 +54,7 @@ export const subscriptions = sqliteTable("subscriptions", {
   userId: text("user_id").primaryKey(),
   stripeCustomerId: text("stripe_customer_id").notNull(),
   stripeSubscriptionId: text("stripe_subscription_id"),
-  plan: text("plan").notNull().default("pro"),
+  plan: text("plan").notNull().default("basic"),
   status: text("status").notNull().default("incomplete"),
   currentPeriodEnd: integer("current_period_end", { mode: "timestamp" }),
   // Lifetime total actually collected from this subscriber's invoices
@@ -198,9 +198,17 @@ export const referrals = sqliteTable("referrals", {  id: integer("id").primaryKe
   amountCents: integer("amount_cents").notNull(),
   /** commission earned in cents */
   commissionCents: integer("commission_cents").notNull(),
-  /** pending | paid */
+  /** pending | paid | voided (voided = refunded/never payable) */
   payoutStatus: text("payout_status").notNull().default("pending"),
   stripeEventId: text("stripe_event_id").unique(),
+  /** Which subscription this commission belongs to (trial markers and
+   * trial conversions). Gates conversion on (user, subscription, kind)
+   * instead of a per-buyer flag, so a second trial can't be suppressed
+   * by an earlier purchase and out-of-order webhooks can't lose it. */
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  /** Checkout session id for one-time sales — lets refunds void the
+   * matching commission rows. */
+  stripeSessionId: text("stripe_session_id"),
   createdAt: createdAt(),
 });
 

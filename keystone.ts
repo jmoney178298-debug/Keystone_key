@@ -31,7 +31,8 @@ export const keystone = new Hono<Env>();
 const requireUser: MiddlewareHandler<Env> = async (c, next) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.json({ error: "Sign in required" }, 401);
-  const email = session.user.email.toLowerCase();
+  const email = (session.user.email ?? "").toLowerCase();
+  if (!email) return c.json({ error: "Sign in required" }, 401);
   c.set("user", { id: session.user.id, email });
   c.set("isAdmin", OWNER_EMAIL !== "" && email === OWNER_EMAIL.toLowerCase());
   await next();
@@ -53,6 +54,12 @@ const requireSub: MiddlewareHandler<Env> = async (c, next) => {
   if (!s || !["active", "trialing"].includes(s.status)) {
     return c.json({ error: "Active subscription required", upgrade: "/app/billing" }, 402);
   }
+  // A missed subscription.updated/deleted webhook used to leave a trialing
+  // user with access forever. If the trial's period end is past, the trial
+  // is over even if the local row still says "trialing".
+  if (s.status === "trialing" && s.currentPeriodEnd && s.currentPeriodEnd.getTime() < Date.now()) {
+    return c.json({ error: "Your trial has ended", upgrade: "/app/billing" }, 402);
+  }
   await next();
 };
 
@@ -65,14 +72,28 @@ async function customerFor(user: { id: string; email: string }) {
     try {
       await stripe.customers.retrieve(row.stripeCustomerId);
       return row.stripeCustomerId;
-    } catch {
+    } catch (e: any) {
+      // Only a genuinely missing customer justifies a new one. A network
+      // blip / 500 / rate limit used to fall through and orphan the old
+      // customer (with its subscriptions and payment methods) — rethrow.
+      const gone = e?.statusCode === 404 || e?.status === 404 || e?.code === "resource_missing";
+      if (!gone) throw e;
       // Stale customer ID (e.g. from a different Stripe account) — create a fresh one below.
     }
   }
   const customer = await stripe.customers.create({ email: user.email, metadata: { userId: user.id } });
-  if (row) await db.update(subscriptions).set({ stripeCustomerId: customer.id }).where(eq(subscriptions.userId, user.id));
-  else await db.insert(subscriptions).values({ userId: user.id, stripeCustomerId: customer.id });
-  return customer.id;
+  if (row) {
+    await db.update(subscriptions).set({ stripeCustomerId: customer.id }).where(eq(subscriptions.userId, user.id));
+    return customer.id;
+  }
+  // The row is only created here so the customer id has a home; plan
+  // defaults to "basic" (Silver) so a setup-fee-only user gets the same
+  // quotas as a user with no row at all. Two concurrent calls can't both
+  // insert — the loser re-reads the winner's row instead of returning the
+  // orphaned customer it just created in Stripe.
+  await db.insert(subscriptions).values({ userId: user.id, stripeCustomerId: customer.id, plan: "basic", status: "incomplete" }).onConflictDoNothing();
+  const [fresh] = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
+  return fresh?.stripeCustomerId ?? customer.id;
 }
 
 const PRICES: Record<string, string | undefined> = {
@@ -127,10 +148,13 @@ async function referralCodeFor(c: { req: any }, buyerUserId: string): Promise<st
   return code;
 }
 
-/** Lifetime referred revenue for an affiliate, in cents. */
+/** Lifetime referred revenue for an affiliate, in cents. Royalty rows
+ * (stripeEventId "royalty:...") are the house's cut of a sale the referrer
+ * already counted — including them double-counts referred sales for the
+ * house account and inflates its revenue/tier math. */
 async function affiliateRevenueCents(affiliateId: number): Promise<number> {
   const [r] = await db.select({ total: sql<number>`coalesce(sum(${referrals.amountCents}),0)` })
-    .from(referrals).where(eq(referrals.affiliateId, affiliateId));
+    .from(referrals).where(and(eq(referrals.affiliateId, affiliateId), sql`${referrals.stripeEventId} NOT LIKE 'royalty:%'`));
   return r?.total ?? 0;
 }
 
@@ -174,6 +198,10 @@ async function eliteCount(kind: string): Promise<number> {
 function houseFlatFor(kindKey: string, amountCents: number): number {
   return amountCents;
 }
+/** The house code the owner publishes: getaiu.online/r/4RAPXZ2V.
+ * Pin it (or HOUSE_AFF_CODE from env) when the house row is first created
+ * — a random code here silently breaks the published link on a DB reset. */
+const HOUSE_AFF_CODE = process.env.HOUSE_AFF_CODE || "4RAPXZ2V";
 async function houseAffiliate(): Promise<typeof affiliates.$inferSelect | null> {
   if (!OWNER_EMAIL) return null;
   try {
@@ -183,8 +211,16 @@ async function houseAffiliate(): Promise<typeof affiliates.$inferSelect | null> 
     const ownerId = (result.rows[0] as any)?.id;
     if (!ownerId) return null;
     const [existing] = await db.select().from(affiliates).where(eq(affiliates.userId, ownerId));
-    if (existing) return existing;
-    const [row] = await db.insert(affiliates).values({ userId: ownerId, code: await uniqueAffCode() }).returning();
+    if (existing) {
+      // Warn (don't rewrite) if the live code drifted from the published one.
+      if (existing.code !== HOUSE_AFF_CODE) console.error(`[affiliates] house code is ${existing.code}, published link uses ${HOUSE_AFF_CODE} — update the row or set HOUSE_AFF_CODE.`);
+      return existing;
+    }
+    // Two concurrent webhooks can both reach here: onConflictDoNothing +
+    // re-select instead of throwing on the userId unique constraint (the
+    // old catch-all returned null and the sale got no house royalty).
+    await db.insert(affiliates).values({ userId: ownerId, code: HOUSE_AFF_CODE }).onConflictDoNothing();
+    const [row] = await db.select().from(affiliates).where(eq(affiliates.userId, ownerId));
     return row ?? null;
   } catch { return null; }
 }
@@ -193,18 +229,22 @@ async function checkElite(aff: typeof affiliates.$inferSelect): Promise<boolean>
   if (aff.elite || aff.tier === "partner") return false;
   const rev = await affiliateRevenueCents(aff.id);
   if (rev >= AFFILIATE_TIERS[0].atCents) {
-    if (await eliteCount("ladder") < ELITE_LADDER_MAX) {
-      await db.update(affiliates).set({ elite: 1, eliteKind: "ladder" }).where(eq(affiliates.id, aff.id));
-      return true;
-    }
-    return false;
+    // Atomic grant: the update only lands when the cap still has room AND
+    // this affiliate isn't already elite — the old check-then-update let
+    // concurrent conversions grant a 16th ladder lock.
+    const done = await db.update(affiliates).set({ elite: 1, eliteKind: "ladder" })
+      .where(and(eq(affiliates.id, aff.id), eq(affiliates.elite, 0),
+        sql`(select count(*) from ${affiliates} where ${affiliates.elite} = 1 and ${affiliates.eliteKind} = 'ladder') < ${ELITE_LADDER_MAX}`))
+      .returning({ id: affiliates.id });
+    return done.length > 0;
   }
   const daysSinceJoin = (Date.now() - new Date(aff.createdAt).getTime()) / 86400000;
   if (daysSinceJoin <= FAST_TRACK_DAYS && rev >= FAST_TRACK_CENTS) {
-    if (await eliteCount("fast") < ELITE_FAST_MAX) {
-      await db.update(affiliates).set({ elite: 1, eliteKind: "fast" }).where(eq(affiliates.id, aff.id));
-      return true;
-    }
+    const done = await db.update(affiliates).set({ elite: 1, eliteKind: "fast" })
+      .where(and(eq(affiliates.id, aff.id), eq(affiliates.elite, 0),
+        sql`(select count(*) from ${affiliates} where ${affiliates.elite} = 1 and ${affiliates.eliteKind} = 'fast') < ${ELITE_FAST_MAX}`))
+      .returning({ id: affiliates.id });
+    return done.length > 0;
   }
   return false;
 }
@@ -238,13 +278,25 @@ keystone.post("/api/billing/checkout", requireUser, async (c) => {
     return c.json({ error: "A one-time setup fee is required before starting a trial.", code: "setup_fee_required" }, 402);
   }
   const [prev] = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
+  // No second active subscription: the subscriptions table tracks one row
+  // per user, so a second checkout would orphan the first (still charging
+  // in Stripe, invisible locally). Plan changes go through the portal.
+  if (prev && ["active", "trialing"].includes(prev.status)) {
+    return c.json({ error: "You already have an active subscription. Change plans in the billing portal.", code: "already_subscribed" }, 400);
+  }
+  const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, user.id));
+  if (life) return c.json({ error: "You already have lifetime access — a monthly plan would be double-paying.", code: "already_lifetime" }, 400);
+  const [part] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, user.id));
+  if (part) return c.json({ error: "You already have Partner access — a monthly plan would be double-paying.", code: "already_partner" }, 400);
   // One free trial per IP: blocks trial abuse via new emails/accounts.
+  // The IP is only CHECKED here — it is recorded in the webhook when a
+  // real trial starts. Recording it at session creation burned the trial
+  // on abandoned checkouts, failed cards, and expired sessions.
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("cf-connecting-ip") || "";
   let trialDays = prev?.stripeSubscriptionId ? 0 : Number(process.env.TRIAL_DAYS ?? 7);
   if (trialDays > 0 && ip) {
     const [used] = await db.select().from(trialIps).where(eq(trialIps.ip, ip));
     if (used) trialDays = 0;
-    else await db.insert(trialIps).values({ ip, userId: user.id }).catch(() => {});
   }
   const affCode = await referralCodeFor(c, user.id);
   const session = await stripeCall(async () => stripe.checkout.sessions.create({
@@ -253,7 +305,7 @@ keystone.post("/api/billing/checkout", requireUser, async (c) => {
     line_items: [{ price, quantity: 1 }],
     client_reference_id: user.id,
     metadata: { kind: "subscription", ...(affCode ? { affCode } : {}) },
-    subscription_data: { metadata: { userId: user.id, ...(affCode ? { affCode } : {}) }, ...(trialDays > 0 ? { trial_period_days: trialDays } : {}) },
+    subscription_data: { metadata: { userId: user.id, ...(affCode ? { affCode } : {}), ...(trialDays > 0 && ip ? { trialIp: ip } : {}) }, ...(trialDays > 0 ? { trial_period_days: trialDays } : {}) },
     allow_promotion_codes: true,
     success_url: `${APP_URL}/app/billing?status=success`,
     cancel_url: `${APP_URL}/app/billing?status=cancelled`,
@@ -272,6 +324,10 @@ keystone.post("/api/billing/setup-fee", requireUser, async (c) => {
   const [existing] = await db.select().from(setupFees).where(eq(setupFees.userId, user.id));
   if (existing) return c.json({ error: "Setup fee already paid." }, 400);
   const affCode = await referralCodeFor(c, user.id);
+  // Idempotency key (scoped per user per day): a double-click or retry
+  // used to create two Checkout Sessions and both could be paid — the
+  // webhook drops the second $1.99 silently, money taken with no record.
+  const day = new Date().toISOString().slice(0, 10);
   const session = await stripeCall(async () => stripe.checkout.sessions.create({
     mode: "payment",
     customer: await customerFor(user),
@@ -280,20 +336,26 @@ keystone.post("/api/billing/setup-fee", requireUser, async (c) => {
     metadata: { kind: "setup_fee", ...(affCode ? { affCode } : {}) },
     success_url: `${APP_URL}/app/billing?status=setup_fee_paid`,
     cancel_url: `${APP_URL}/app/billing?status=cancelled`,
-  }));
+  }, { idempotencyKey: `setup_fee:${user.id}:${day}` }));
   return c.json({ url: session.url });
   } catch (e: any) { return c.json({ error: e?.error || "Checkout failed." }, e?.status ?? 500); }
 });
 
 keystone.post("/api/billing/portal", requireUser, async (c) => {
+  try {
   const user = c.get("user");
   let [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
   let customerId = s?.stripeCustomerId;
   if (!customerId) {
-    // Fall back to Stripe lookup by email (e.g. trial started but webhook hasn't synced yet)
+    // Fall back to Stripe lookup by email (e.g. trial started but webhook hasn't synced yet).
+    // Only ever use a customer whose metadata proves it belongs to this
+    // user — taking the first match could open an orphaned duplicate's
+    // portal (see customerFor).
     try {
-      const customers = await stripe.customers.list({ email: user.email, limit: 1 });
-      if (customers.data[0]) customerId = customers.data[0].id;
+      const customers = await stripe.customers.list({ email: user.email, limit: 5 });
+      const mine = customers.data.find((cu: any) => cu.metadata?.userId === user.id);
+      if (mine) customerId = mine.id;
+      else if (customers.data.length === 1) customerId = customers.data[0].id;
     } catch {}
   }
   if (!customerId) return c.json({ error: "No billing account yet" }, 404);
@@ -302,6 +364,9 @@ keystone.post("/api/billing/portal", requireUser, async (c) => {
     return_url: `${APP_URL}/app/billing`,
   });
   return c.json({ url: portal.url });
+  } catch (e: any) {
+    return c.json({ error: e?.message || "Could not open the billing portal." }, 502);
+  }
 });
 
 /** One-time purchase: lifetime access. Needs STRIPE_PRICE_LIFETIME in env. */
@@ -311,6 +376,15 @@ keystone.post("/api/billing/lifetime", requireUser, async (c) => {
   if (!price) return c.json({ error: "Lifetime purchase is not configured yet." }, 400);
   const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, c.get("user").id));
   if (life) return c.json({ error: "You already have lifetime access." }, 400);
+  // A subscriber buying Lifetime would keep paying monthly on the old
+  // subscription (it stays active in Stripe, invisible locally) — cancel
+  // it in the billing portal first.
+  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.userId, c.get("user").id));
+  if (sub && ["active", "trialing"].includes(sub.status)) {
+    return c.json({ error: "Cancel your monthly plan in the billing portal first, then buy Lifetime — otherwise you'd pay twice.", code: "already_subscribed" }, 400);
+  }
+  const [part] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, c.get("user").id));
+  if (part) return c.json({ error: "You already have Partner access — Lifetime would be double-paying.", code: "already_partner" }, 400);
   const affCode = await referralCodeFor(c, c.get("user").id);
   const session = await stripeCall(async () => stripe.checkout.sessions.create({
     mode: "payment",
@@ -332,6 +406,12 @@ keystone.post("/api/billing/partner", requireUser, async (c) => {
   if (!price) return c.json({ error: "Partner checkout is not configured yet." }, 400);
   const [p] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, c.get("user").id));
   if (p) return c.json({ error: "You are already a partner." }, 400);
+  const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, c.get("user").id));
+  if (life) return c.json({ error: "You already have lifetime access — Partner would be double-paying.", code: "already_lifetime" }, 400);
+  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.userId, c.get("user").id));
+  if (sub && ["active", "trialing"].includes(sub.status)) {
+    return c.json({ error: "Cancel your monthly plan in the billing portal first, then join as Partner — otherwise you'd pay twice.", code: "already_subscribed" }, 400);
+  }
   const affCode = await referralCodeFor(c, c.get("user").id);
   const session = await stripeCall(async () => stripe.checkout.sessions.create({
     mode: "subscription",
@@ -384,9 +464,10 @@ keystone.get("/api/billing/status", requireUser, async (c) => {  const [s] = awa
     lifetime: !!life,
     partner: !!part,
     status: part ? "partner" : life ? "lifetime" : s?.status ?? "none",
+    plan: part ? "partner" : life ? "lifetime" : s?.plan ?? "none",
     currentPeriodEnd: s?.currentPeriodEnd ?? null,
     active,
-    setupFeeRequired: !!process.env.STRIPE_PRICE_SETUP_FEE && !c.get("isAdmin"),
+    setupFeeRequired: !!process.env.STRIPE_PRICE_SETUP_FEE && !c.get("isAdmin") && !(await hasSetupFee(c.get("user").id)),
     setupFeePaid: await hasSetupFee(c.get("user").id),
   });
 });
@@ -478,11 +559,17 @@ keystone.post("/api/settings", requireUser, async (c) => {
   // Filter level: clean | raw
   const filter = body.filter === "raw" ? "raw" : "clean";
   await setSetting(userId, "assistant_filter", filter);
-  // Voice provider + voice: openai stock voices, or elevenlabs cloned/premade voices
+  // Voice provider + voice: openai stock voices, or elevenlabs cloned/premade voices.
+  // If no ElevenLabs voice is provided, keep the previously saved one —
+  // NEVER silently fall back to a stranger's stock voice ("Rachel"). The
+  // old default did exactly that whenever the voice list failed to load
+  // (e.g. an ElevenLabs 401), so the assistant would start speaking as
+  // someone else. With no voice saved at all, speak falls back to OpenAI.
   const vprovider = body.voiceProvider === "elevenlabs" ? "elevenlabs" : "openai";
   await setSetting(userId, "assistant_voice_provider", vprovider);
+  const prevVoice = (await getSetting(userId, "assistant_voice")) || "";
   const voice = vprovider === "elevenlabs"
-    ? clean(String(body.voice || ""), 64) || "21m00Tcm4TlvDq8ikWAM"
+    ? clean(String(body.voice || ""), 64) || prevVoice
     : (["alloy", "echo", "fable", "onyx", "nova", "shimmer"].includes(body.voice) ? body.voice : "alloy");
   await setSetting(userId, "assistant_voice", voice);
   // Daily greeting ritual (optional fields — only updated when present in the body)
@@ -673,18 +760,12 @@ keystone.post("/api/assistant/ritual", requireUser, requireSub, async (c) => {
   const sysPrompt = `Your name is ${aName}. The user named you this — refer to yourself as ${aName}.\n\n${ASSISTANT_SYSTEM}${personality}`;
   const prompt = `It's ${daypart} on ${dateStr}. Deliver ${ownerName ? ownerName + "'s" : "the user's"} daily greeting ritual right now, in your established voice and tone. Open with a warm, personal good-${daypart} greeting that feels like THEM — the way this user likes to be talked to. Then flow through these pieces naturally (use line breaks and bold labels, not a stiff numbered list):\n- ${pieces.join("\n- ")}\nKeep the whole thing tight and energizing — this is how they start their day. End with one short line inviting them to name today's goal so you can get to work.`;
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 1500, system: sysPrompt, messages: [{ role: "user", content: prompt }] }),
-    });
-    if (!r.ok) return c.json({ error: "The AI service had a problem. Try again in a moment." }, 502);
-    const j: any = await r.json();
+    const j: any = await anthropicCall({ max_tokens: 1500, system: sysPrompt, messages: [{ role: "user", content: prompt }] });
     const text = (j.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim();
     if (!text) return c.json({ error: "Empty ritual." }, 502);
     return c.json({ text });
-  } catch {
-    return c.json({ error: "The AI service had a problem. Try again in a moment." }, 502);
+  } catch (e: any) {
+    return c.json({ error: e?.error || "The AI service had a problem. Try again in a moment." }, e?.status ?? 502);
   }
 });
 
@@ -695,18 +776,30 @@ keystone.get("/api/integrations", requireUser, async (c) => {
 });
 // Save/update an API key for a pluggable service (owner only — keys are sensitive)
 keystone.post("/api/integrations/:service", requireUser, requireAdmin, async (c) => {
-  const { setServiceKey } = await import("./integrations");
+  const { setServiceKey, testService } = await import("./integrations");
   const body = await c.req.json().catch(() => ({}));
   const key = String(body.apiKey || "").trim();
   if (key.length < 8) return c.json({ error: "That doesn't look like an API key." }, 400);
   try { await setServiceKey(c.req.param("service"), key); }
   catch (e: any) { return c.json({ error: e.message || "Could not save key." }, 400); }
-  return c.json({ ok: true });
+  // Live-verify the saved key right away so the UI can say "verified"
+  // instead of "Connected!" for a key that is dead on arrival. A failed
+  // check does NOT undo the save (the provider may just be down) — the
+  // response carries the result so the UI shows it honestly.
+  const check = await testService(c.req.param("service"));
+  return c.json({ ok: true, verified: check.ok, verifyDetail: check.detail });
 });
 keystone.delete("/api/integrations/:service", requireUser, requireAdmin, async (c) => {
   const { deleteServiceKey } = await import("./integrations");
-  await deleteServiceKey(c.req.param("service"));
+  try { await deleteServiceKey(c.req.param("service")); }
+  catch (e: any) { return c.json({ error: e.message || "Could not remove key." }, 400); }
   return c.json({ ok: true });
+});
+// Live-test a saved key (owner only). Returns { ok, detail } — ok:false
+// means the key is saved but does not work right now, with the reason.
+keystone.post("/api/integrations/:service/test", requireUser, requireAdmin, async (c) => {
+  const { testService } = await import("./integrations");
+  return c.json(await testService(c.req.param("service")));
 });
 // ElevenLabs premium TTS (counts against Studio quota)
 keystone.post("/api/integrations/elevenlabs/tts", requireUser, requireSub, async (c) => {
@@ -716,8 +809,13 @@ keystone.post("/api/integrations/elevenlabs/tts", requireUser, requireSub, async
   const body = await c.req.json().catch(() => ({}));
   const text = clean(String(body.text || ""), 5000) || "";
   if (!text) return c.json({ error: "Enter some text." }, 400);
+  // Voice: explicit voiceId wins; otherwise the user's saved ElevenLabs
+  // voice. Never default to a stranger's stock voice here.
+  const savedVoice = (await getSetting(c.get("user").id, "assistant_voice")) || "";
+  const voiceId = clean(String(body.voiceId || ""), 64) || savedVoice;
+  if (!voiceId) return c.json({ error: "Pick a voice in Assistant setup first." }, 400);
   try {
-    const audio = await elevenlabsTts(text, String(body.voiceId || "21m00Tcm4TlvDq8ikWAM"));
+    const audio = await elevenlabsTts(text, voiceId);
     const name = `xi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
     fs.writeFileSync(path.join(MEDIA_DIR, name), audio);
     const resultUrl = `/api/studio/file/${name}`;
@@ -793,14 +891,28 @@ keystone.post("/api/ai-subscriptions", requireUser, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const serviceName = clean(String(body.serviceName || ""), 60) || "";
   if (!serviceName) return c.json({ error: "Name the service." }, 400);
+  // clean() returns null for empty/whitespace input — inserting that into
+  // the NOT NULL currency column 500s. Dates must parse, or NaN lands in
+  // the DB as a broken timestamp.
+  const currency = clean(String(body.currency || "USD"), 8) || "USD";
+  const toMs = (v: any): number | null => {
+    if (!v) return null;
+    const t = new Date(String(v)).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+  const renewalMs = toMs(body.renewalDate);
+  const trialMs = toMs(body.trialEnds);
+  if ((body.renewalDate && renewalMs === null) || (body.trialEnds && trialMs === null)) {
+    return c.json({ error: "Renewal/trial date is not a valid date." }, 400);
+  }
   const [row] = await db.insert(aiSubscriptions).values({
     userId, serviceName,
     planName: clean(String(body.planName || ""), 60) || null,
     costCents: Math.max(0, parseInt(body.costCents) || 0),
-    currency: clean(String(body.currency || "USD"), 8),
+    currency,
     billingCycle: ["monthly", "yearly", "one_time", "trial"].includes(body.billingCycle) ? body.billingCycle : "monthly",
-    renewalDate: body.renewalDate ? new Date(body.renewalDate).getTime() : null,
-    trialEnds: body.trialEnds ? new Date(body.trialEnds).getTime() : null,
+    renewalDate: renewalMs,
+    trialEnds: trialMs,
     cancelUrl: clean(String(body.cancelUrl || ""), 500) || null,
     notes: clean(String(body.notes || ""), 500) || null,
     status: "active", createdAt: Date.now(),
@@ -819,6 +931,29 @@ keystone.post("/api/ai-subscriptions/:id/cancel", requireUser, async (c) => {
   return c.json({ ok: true });
 });
 
+/** Resolve the plan slug for a Stripe subscription item. The old code read
+ * `price.metadata.keystone_plan` with a `"pro"` fallback — but nothing ever
+ * sets that metadata, so EVERY subscriber was recorded as Gold: Silver
+ * buyers got Gold quotas (100 AI/day vs 0, 50 videos vs 10) and Platinum
+ * buyers were capped at Gold. Map by price ID first, then by amount as a
+ * backstop. Partner ($4,999/yr) maps to "proplus" (unlimited quotas, same
+ * as the Partner spec) and is excluded from MRR separately. */
+function planFromPrice(price: any): string {
+  if (!price) return "basic";
+  const meta = price.metadata?.keystone_plan;
+  if (meta && ["basic", "pro", "proplus"].includes(meta)) return meta;
+  const byId: Record<string, string> = {};
+  if (PRICES.basic) byId[PRICES.basic] = "basic";
+  if (PRICES.pro) byId[PRICES.pro] = "pro";
+  if (PRICES.proplus) byId[PRICES.proplus] = "proplus";
+  if (price.id && byId[price.id]) return byId[price.id];
+  if (process.env.STRIPE_PRICE_PARTNER_YEARLY && price.id === process.env.STRIPE_PRICE_PARTNER_YEARLY) return "proplus";
+  if (price.unit_amount === 2500) return "basic";
+  if (price.unit_amount === 5000) return "pro";
+  if (price.unit_amount === 7500) return "proplus";
+  return "basic";
+}
+
 async function syncSubscription(sub: Stripe.Subscription) {
   const userId = sub.metadata?.userId;
   if (!userId) return;
@@ -828,11 +963,35 @@ async function syncSubscription(sub: Stripe.Subscription) {
     stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
     stripeSubscriptionId: sub.id,
     status: sub.status,
-    plan: item?.price?.metadata?.keystone_plan ?? "pro",
+    plan: planFromPrice(item?.price),
     currentPeriodEnd: end ? new Date(end * 1000) : null,
     updatedAt: new Date(),
   };
   await db.insert(subscriptions).values({ userId, ...values }).onConflictDoUpdate({ target: subscriptions.userId, set: values });
+}
+
+/**
+ * Undo a one-time purchase after a full refund: revoke lifetime/partner
+ * access bought in that checkout session and void its still-pending
+ * commission rows. Used by the charge.refunded webhook and the admin
+ * refund endpoint. Paid commissions are never auto-clawed-back (money
+ * already sent needs a human decision) — they are logged instead.
+ */
+async function revokeOneTimePurchase(paymentIntentId: string): Promise<void> {
+  let sess: Stripe.Checkout.Session | null = null;
+  try {
+    const sessions = await stripe.checkout.sessions.list({ payment_intent: paymentIntentId, limit: 1 });
+    sess = sessions.data[0] ?? null;
+  } catch { return; }
+  if (!sess || sess.mode !== "payment") return;
+  const kind = sess.metadata?.kind;
+  const buyerId = sess.client_reference_id;
+  if (!buyerId) return;
+  if (kind === "lifetime") await db.delete(lifetimeAccess).where(eq(lifetimeAccess.userId, buyerId)).catch(() => {});
+  if (kind === "partner") await db.delete(partnerAccess).where(eq(partnerAccess.userId, buyerId)).catch(() => {});
+  await db.update(referrals).set({ payoutStatus: "voided" })
+    .where(and(eq(referrals.stripeSessionId, sess.id), eq(referrals.payoutStatus, "pending"))).catch(() => {});
+  console.error(`[refund] revoked one-time purchase: session ${sess.id} buyer ${buyerId} kind ${kind ?? "?"} — access revoked, pending commissions voided.`);
 }
 
 /** Stripe calls this. No auth middleware: the signature is the auth. Needs the raw body. */
@@ -848,6 +1007,11 @@ keystone.post("/api/stripe/webhook", async (c) => {
   const fresh = await db.insert(stripeEvents).values({ id: event.id }).onConflictDoNothing().returning();
   if (fresh.length === 0) return c.json({ received: true, duplicate: true });
 
+  // The dedup row is only valid once handling SUCCEEDS. If anything below
+  // throws, the row is deleted so Stripe's retry reprocesses the event —
+  // otherwise a transient Turso/Stripe failure permanently loses the sale
+  // (customer paid, no subscription sync, no commission, locked out).
+  try {
   if (event.type === "checkout.session.completed") {
     const s = event.data.object as Stripe.Checkout.Session;
     const kind = s.metadata?.kind;
@@ -871,7 +1035,15 @@ keystone.post("/api/stripe/webhook", async (c) => {
       if (kind === "setup_fee") {
         // One-time setup fee: record it only. Never lifetime access, never an
         // affiliate sale (100% to the owner) — the commission block below is skipped.
-        await db.insert(setupFees).values({ userId: buyerId, stripeSessionId: s.id, amountCents: s.amount_total ?? 0 }).onConflictDoNothing();
+        const [already] = await db.select().from(setupFees).where(eq(setupFees.userId, buyerId));
+        if (already && already.stripeSessionId !== s.id) {
+          // A second $1.99 was paid (double-click before the idempotency
+          // key landed, or a retry). It is NOT recorded twice — log it
+          // loudly so the owner refunds the duplicate.
+          console.error(`[webhook] DUPLICATE setup fee paid: user ${buyerId} already paid in session ${already.stripeSessionId}, duplicate session ${s.id} amount ${s.amount_total ?? 0} — refund the duplicate.`);
+        } else {
+          await db.insert(setupFees).values({ userId: buyerId, stripeSessionId: s.id, amountCents: s.amount_total ?? 0 }).onConflictDoNothing();
+        }
       } else if (kind === "partner") {
         // Legacy one-time Partner purchase.
         await db.insert(partnerAccess).values({ userId: buyerId, stripeCustomerId: cust }).onConflictDoNothing();
@@ -901,6 +1073,12 @@ keystone.post("/api/stripe/webhook", async (c) => {
       const amountCents = s.amount_total ?? 0;
       if (amountCents > 0) {
         const kindKey = kind ?? s.mode;
+        // Link every commission row to its checkout session (and
+        // subscription, for subscription sales) so refunds can void the
+        // matching rows instead of guessing by amount.
+        const subIdForCommission = s.mode === "subscription" && s.subscription
+          ? (typeof s.subscription === "string" ? s.subscription : s.subscription.id)
+          : null;
         const house = await houseAffiliate();
         if (aff) {
           const rate = await affiliateRateFor(aff);
@@ -908,6 +1086,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
             affiliateId: aff.id, userId: buyerId, kind: kindKey,
             amountCents, commissionCents: Math.round(amountCents * rate),
             stripeEventId: event.id,
+            stripeSessionId: s.id, stripeSubscriptionId: subIdForCommission,
           }).onConflictDoNothing();
           await checkElite(aff);
           if (house && house.id !== aff.id) {
@@ -916,6 +1095,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
               affiliateId: house.id, userId: buyerId, kind: kindKey,
               amountCents, commissionCents: Math.round(amountCents * royaltyRate),
               stripeEventId: `royalty:${event.id}`,
+              stripeSessionId: s.id, stripeSubscriptionId: subIdForCommission,
             }).onConflictDoNothing();
           }
         } else if (house) {
@@ -923,6 +1103,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
             affiliateId: house.id, userId: buyerId, kind: kindKey,
             amountCents, commissionCents: houseFlatFor(kindKey, amountCents),
             stripeEventId: event.id,
+            stripeSessionId: s.id, stripeSubscriptionId: subIdForCommission,
           }).onConflictDoNothing();
         }
       }
@@ -938,12 +1119,30 @@ keystone.post("/api/stripe/webhook", async (c) => {
     // can pay the conversion commission. No bounty — the $1.99 setup fee replaced it.
     if (event.type === "customer.subscription.created" && sub.status === "trialing") {
       const trialBuyerId = (sub.metadata as any)?.userId as string | undefined;
+      // The trial actually started now — THIS is when the IP is burned,
+      // not at checkout creation (abandoned checkouts used to eat it).
+      const trialIp = (sub.metadata as any)?.trialIp as string | undefined;
+      if (trialIp && trialBuyerId) {
+        await db.insert(trialIps).values({ ip: trialIp, userId: trialBuyerId }).onConflictDoNothing().catch(() => {});
+      }
+      // The marker attributes the trial to its real referrer (from the
+      // subscription metadata) when there is one — the old code always
+      // attributed to the house, discarding the referrer at marker time.
+      const trialCode = (sub.metadata as any)?.affCode as string | undefined;
+      let markerAff: typeof affiliates.$inferSelect | undefined;
+      if (trialCode) {
+        [markerAff] = await db.select().from(affiliates)
+          .where(and(eq(affiliates.code, trialCode), eq(affiliates.status, "active")));
+        if (markerAff && markerAff.userId === trialBuyerId) markerAff = undefined;
+      }
       const house = await houseAffiliate();
-      if (house && trialBuyerId) {
+      const markerAffiliate = markerAff ?? house;
+      if (markerAffiliate && trialBuyerId) {
         await db.insert(referrals).values({
-          affiliateId: house.id, userId: trialBuyerId, kind: "trial",
+          affiliateId: markerAffiliate.id, userId: trialBuyerId, kind: "trial",
           amountCents: 0, commissionCents: 0,
           stripeEventId: `trial:${sub.id}`,
+          stripeSubscriptionId: sub.id,
         }).onConflictDoNothing();
       }
     }
@@ -967,17 +1166,29 @@ keystone.post("/api/stripe/webhook", async (c) => {
         const sub = await stripe.subscriptions.retrieve(subId);
         const buyerId = (sub.metadata as any)?.userId as string | undefined;
         if (buyerId) {
-          const [trialRow] = await db.select({ id: referrals.id }).from(referrals)
-            .where(and(eq(referrals.userId, buyerId), eq(referrals.kind, "trial")));
+          // Gate on (buyer, subscription, kind) — not per-buyer. The old
+          // gate lost the conversion when invoice.paid arrived before the
+          // subscription.created event (no marker yet) or when the buyer
+          // had any earlier "subscription" row.
+          const [trialRow] = await db.select().from(referrals)
+            .where(and(eq(referrals.userId, buyerId), eq(referrals.stripeSubscriptionId, subId), eq(referrals.kind, "trial")));
           const [paidRow] = await db.select({ id: referrals.id }).from(referrals)
-            .where(and(eq(referrals.userId, buyerId), eq(referrals.kind, "subscription")));
+            .where(and(eq(referrals.userId, buyerId), eq(referrals.stripeSubscriptionId, subId), eq(referrals.kind, "subscription")));
           if (trialRow && !paidRow) {
+            // Prefer the affiliate recorded on the trial marker (the real
+            // referrer); fall back to the subscription metadata.
             let aff: typeof affiliates.$inferSelect | undefined;
-            const code = (sub.metadata as any)?.affCode as string | undefined;
-            if (code) {
-              [aff] = await db.select().from(affiliates)
-                .where(and(eq(affiliates.code, code), eq(affiliates.status, "active")));
-              if (aff && aff.userId === buyerId) aff = undefined;
+            if (trialRow.affiliateId) {
+              [aff] = await db.select().from(affiliates).where(eq(affiliates.id, trialRow.affiliateId));
+              if (!aff || aff.status !== "active" || aff.userId === buyerId) aff = undefined;
+            }
+            if (!aff) {
+              const code = (sub.metadata as any)?.affCode as string | undefined;
+              if (code) {
+                [aff] = await db.select().from(affiliates)
+                  .where(and(eq(affiliates.code, code), eq(affiliates.status, "active")));
+                if (aff && aff.userId === buyerId) aff = undefined;
+              }
             }
             const house = await houseAffiliate();
             if (aff) {
@@ -986,6 +1197,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
                 affiliateId: aff.id, userId: buyerId, kind: "subscription",
                 amountCents, commissionCents: Math.round(amountCents * rate),
                 stripeEventId: event.id,
+                stripeSubscriptionId: subId,
               }).onConflictDoNothing();
               await checkElite(aff);
               if (house && house.id !== aff.id) {
@@ -994,6 +1206,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
                   affiliateId: house.id, userId: buyerId, kind: "subscription",
                   amountCents, commissionCents: Math.round(amountCents * royaltyRate),
                   stripeEventId: `royalty:${event.id}`,
+                  stripeSubscriptionId: subId,
                 }).onConflictDoNothing();
               }
             } else if (house) {
@@ -1001,6 +1214,7 @@ keystone.post("/api/stripe/webhook", async (c) => {
                 affiliateId: house.id, userId: buyerId, kind: "subscription",
                 amountCents, commissionCents: houseFlatFor("subscription", amountCents),
                 stripeEventId: event.id,
+                stripeSubscriptionId: subId,
               }).onConflictDoNothing();
             }
           }
@@ -1012,9 +1226,47 @@ keystone.post("/api/stripe/webhook", async (c) => {
         const [row] = await db.select({ totalPaidCents: subscriptions.totalPaidCents }).from(subscriptions).where(eq(subscriptions.stripeSubscriptionId, subId));
         if (row) {
           await db.update(subscriptions).set({ totalPaidCents: (row.totalPaidCents ?? 0) + amountCents }).where(eq(subscriptions.stripeSubscriptionId, subId));
+        } else {
+          // Out-of-order delivery: the subscription row doesn't exist yet.
+          // Sync it from Stripe so the money isn't silently undercounted.
+          try { await syncSubscription(await stripe.subscriptions.retrieve(subId)); } catch {}
+          const [row2] = await db.select({ totalPaidCents: subscriptions.totalPaidCents }).from(subscriptions).where(eq(subscriptions.stripeSubscriptionId, subId));
+          if (row2) await db.update(subscriptions).set({ totalPaidCents: (row2.totalPaidCents ?? 0) + amountCents }).where(eq(subscriptions.stripeSubscriptionId, subId));
         }
       } catch {}
     }
+  } else if (event.type === "charge.refunded") {
+    // Refunds must unwind what the sale created: decrement the collected
+    // total, void the still-pending commission rows for that sale, and
+    // revoke lifetime/partner access bought one-time. (Refunds of a
+    // subscription invoice do NOT cancel the subscription — Stripe
+    // handles that via customer.subscription.updated/deleted.)
+    const ch = event.data.object as Stripe.Charge;
+    const amountRefunded = ch.amount_refunded ?? 0;
+    if (amountRefunded > 0) {
+      const custId = typeof ch.customer === "string" ? ch.customer : ch.customer?.id;
+      if (custId) {
+        const [s] = await db.select().from(subscriptions).where(eq(subscriptions.stripeCustomerId, custId));
+        if (s) {
+          await db.update(subscriptions).set({ totalPaidCents: Math.max(0, (s.totalPaidCents ?? 0) - amountRefunded) }).where(eq(subscriptions.userId, s.userId));
+        }
+      }
+      if (ch.payment_intent) await revokeOneTimePurchase(String(ch.payment_intent));
+      console.error(`[webhook] charge refunded: ${ch.id} amount ${amountRefunded} (customer ${custId ?? "?"}) — commissions voided where pending; paid commissions need a manual clawback.`);
+    }
+  } else if (event.type === "invoice.payment_failed") {
+    // A failed renewal flips the subscription via subscription.updated and
+    // locks the user out with no explanation. Log it loudly so the owner
+    // sees it; the user is told to retry in the billing portal (email
+    // dunning is a follow-up — the app has no user-email sender yet).
+    const inv = event.data.object as Stripe.Invoice;
+    const subId = typeof (inv as any).subscription === "string" ? (inv as any).subscription : null;
+    console.error(`[webhook] invoice payment failed: ${inv.id} subscription ${subId ?? "?"} amount ${inv.amount_due ?? "?"} — user needs to retry in the billing portal.`);
+  }
+  } catch (e: any) {
+    await db.delete(stripeEvents).where(eq(stripeEvents.id, event.id)).catch(() => {});
+    console.error("[webhook] handler failed, event will retry:", event.id, event.type, String(e?.message || e).slice(0, 300));
+    return c.json({ error: "Handler failed, will retry" }, 500);
   }
   return c.json({ received: true });
 });
@@ -1201,15 +1453,35 @@ keystone.post("/api/assistant/speak", requireUser, async (c) => {
   // Strip markdown/code fences for cleaner speech
   const spoken = text.replace(/```[\s\S]*?```/g, " [code omitted] ").replace(/[#*_`~>|]/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").slice(0, 5000);
   try {
-    const provider = (await getSetting(c.get("user").id, "assistant_voice_provider")) || "openai";
-    const voice = (await getSetting(c.get("user").id, "assistant_voice")) || "alloy";
+    // Optional per-request overrides (used by the voice preview, so it can
+    // try a voice without saving it first). Otherwise use saved settings.
+    const provider = (String(body.provider || "") === "elevenlabs" || String(body.provider || "") === "openai")
+      ? String(body.provider)
+      : ((await getSetting(c.get("user").id, "assistant_voice_provider")) || "openai");
+    const voice = clean(String(body.voice || ""), 64)
+      || (await getSetting(c.get("user").id, "assistant_voice"))
+      || "alloy";
     let mp3: Buffer;
-    if (provider === "elevenlabs") {
-      const { elevenlabsTts } = await import("./integrations");
-      mp3 = await elevenlabsTts(spoken, voice);
+    const OPENAI_VOICES = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
+    // ElevenLabs only when a real ElevenLabs voice id is saved — if the
+    // saved voice is an OpenAI voice name (or nothing at all), the
+    // ElevenLabs call would just 422. Go straight to OpenAI instead.
+    if (provider === "elevenlabs" && voice && !OPENAI_VOICES.includes(voice)) {
+      try {
+        const { elevenlabsTts } = await import("./integrations");
+        mp3 = await elevenlabsTts(spoken, voice);
+      } catch (e: any) {
+        // ElevenLabs down / key bad / out of credits: fall back to OpenAI
+        // TTS instead of failing the reply. A bad ElevenLabs key used to
+        // toast "ElevenLabs error 401" on every single chat reply (autoSpeak
+        // is on by default). The ElevenLabs reason is logged server-side.
+        console.error("[speak] elevenlabs failed, falling back to openai:", String(e?.message || "").slice(0, 200));
+        if (!openaiConfigured()) throw e;
+        mp3 = await textToSpeech(spoken, "alloy", 1.0);
+      }
     } else {
       if (!openaiConfigured()) return c.json({ error: "Voice is not connected yet." }, 503);
-      mp3 = await textToSpeech(spoken, voice, 1.0);
+      mp3 = await textToSpeech(spoken, OPENAI_VOICES.includes(voice) ? voice : "alloy", 1.0);
     }
     return new Response(mp3 as any, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
   } catch (e: any) { return c.json({ error: e?.message || "Voice failed." }, 500); }
@@ -1507,7 +1779,7 @@ function renderFunnelPage(d: {
 .b{display:inline-block;background:#2dd4bf;color:#0d1114;padding:13px 30px;border-radius:999px;text-decoration:none;font-weight:800;font-size:17px}
 .w{padding:6vh 5vw}.w h2{font-size:30px;margin:0 0 12px;letter-spacing:-.02em}.w p{max-width:680px;color:#8b949e}
 ul.ben{list-style:none;padding:0 5vw 2vh;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-ul.ben li{background:#e9edf0;border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(11,15,26,.06);font-weight:600}
+ul.ben li{background:#e9edf0;color:#0d1114;border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(11,15,26,.06);font-weight:600}
 #leadform{padding:8vh 5vw;background:#0d1114;color:#e9edf0}#leadform h2{font-size:32px;margin:0 0 8px}#leadform p{opacity:.75;margin:0 0 18px}
 #leadform form{display:grid;gap:10px;max-width:480px}#leadform input{padding:13px;border-radius:10px;border:1px solid #272e35;background:#14191d;color:#e9edf0;font-size:16px}
 #leadform button{padding:15px;border-radius:999px;border:0;background:#2dd4bf;color:#0d1114;font-weight:800;font-size:17px;cursor:pointer}
@@ -1602,7 +1874,7 @@ const adsenseSlot = adsenseClient ? `<ins class="adsbygoogle" style="display:blo
 keystone.get("/blog", async (c) => {
   const posts = await db.select().from(blgPosts).orderBy(desc(blgPosts.publishedAt));
   const cards = posts.map(p => `
-    <a href="/blog/${p.slug}" style="display:block;text-decoration:none;color:inherit;border:1px solid #272e35;border-radius:12px;overflow:hidden;background:#e9edf0">
+    <a href="/blog/${p.slug}" style="display:block;text-decoration:none;color:inherit;border:1px solid #272e35;border-radius:12px;overflow:hidden;background:#14191d">
       ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;height:180px;object-fit:cover;display:block">` : ""}
       <div style="padding:18px"><h2 style="margin:0 0 8px;font-size:20px">${escHtml(p.title)}</h2>
       ${p.metaDescription ? `<p style="margin:0;color:#8b949e;font-size:15px">${escHtml(p.metaDescription)}</p>` : ""}</div>
@@ -1804,8 +2076,12 @@ admin.get("/overview", async (c) => {
   // MRR: monthly plan price of every active/trialing subscription.
   // Silver $25 / Gold $50 / Platinum $75 (plan slugs basic/pro/proplus).
   const PLAN_MONTHLY_CENTS: Record<string, number> = { basic: 2500, pro: 5000, proplus: 7500 };
-  const paying = await db.select({ plan: subscriptions.plan }).from(subscriptions).where(inArray(subscriptions.status, ["active", "trialing"]));
-  const mrrCents = paying.reduce((sum, r) => sum + (PLAN_MONTHLY_CENTS[r.plan] ?? 0), 0);
+  // Partner ($4,999/yr) subscriptions are excluded: they are yearly, not
+  // monthly, and counting one at a monthly-plan price corrupts MRR.
+  const partnerSubs = await db.select({ id: partnerAccess.stripeSubscriptionId }).from(partnerAccess);
+  const partnerIds = new Set(partnerSubs.map((r) => r.id).filter(Boolean));
+  const paying = await db.select({ plan: subscriptions.plan, stripeSubscriptionId: subscriptions.stripeSubscriptionId }).from(subscriptions).where(inArray(subscriptions.status, ["active", "trialing"]));
+  const mrrCents = paying.reduce((sum, r) => sum + (r.stripeSubscriptionId && partnerIds.has(r.stripeSubscriptionId) ? 0 : (PLAN_MONTHLY_CENTS[r.plan] ?? 0)), 0);
   return c.json({ subscribers: subs, newInboundLeads: inbound.n, wonRevenue: won.total, totalCollectedCents, mrrCents });
 });
 
@@ -1849,7 +2125,18 @@ admin.get("/referrals", async (c) => {
   return c.json(rows);
 });
 admin.post("/referrals/:id/pay", async (c) => {
-  await db.update(referrals).set({ payoutStatus: "paid" }).where(eq(referrals.id, Number(c.req.param("id"))));
+  const id = Number(c.req.param("id"));
+  const [row] = await db.select().from(referrals).where(eq(referrals.id, id));
+  if (!row) return c.json({ error: "Referral not found." }, 404);
+  if (row.payoutStatus !== "pending") return c.json({ error: `Referral is already ${row.payoutStatus}.` }, 400);
+  // The $50 payout threshold is aggregate, not per-row: the affiliate's
+  // total pending balance must be at least $50 before anything is paid.
+  const [bal] = await db.select({ total: sql<number>`coalesce(sum(${referrals.commissionCents}),0)` })
+    .from(referrals).where(and(eq(referrals.affiliateId, row.affiliateId), eq(referrals.payoutStatus, "pending")));
+  if ((bal?.total ?? 0) < 5000) {
+    return c.json({ error: `Payout threshold not met: $${((bal?.total ?? 0) / 100).toFixed(2)} pending, $50.00 minimum.` }, 400);
+  }
+  await db.update(referrals).set({ payoutStatus: "paid" }).where(eq(referrals.id, id));
   return c.json({ ok: true });
 });
 admin.post("/affiliates/:id/status", async (c) => {
@@ -1863,15 +2150,26 @@ admin.post("/subscribers/:userId/refund", async (c) => {
   const userId = c.req.param("userId");
   const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
   if (!s?.stripeCustomerId) return c.json({ error: "No Stripe customer found." }, 404);
-  const pis = await stripe.paymentIntents.list({ customer: s.stripeCustomerId, limit: 10 });
-  const last = pis.data.find((p) => p.status === "succeeded");
-  if (!last) return c.json({ error: "No successful payment found to refund." }, 404);
-  const refund = await stripe.refunds.create({ payment_intent: last.id });
+  let refund: Stripe.Refund;
+  let last: Stripe.PaymentIntent;
+  try {
+    const pis = await stripe.paymentIntents.list({ customer: s.stripeCustomerId, limit: 10 });
+    const found = pis.data.find((p) => p.status === "succeeded");
+    if (!found) return c.json({ error: "No successful payment found to refund." }, 404);
+    last = found;
+    refund = await stripe.refunds.create({ payment_intent: last.id });
+  } catch (e: any) {
+    return c.json({ error: e?.message || "Refund failed." }, 502);
+  }
   // Keep the collected total honest: a refunded payment is money out.
   try {
     const cur = s.totalPaidCents ?? 0;
     await db.update(subscriptions).set({ totalPaidCents: Math.max(0, cur - last.amount) }).where(eq(subscriptions.userId, userId));
   } catch {}
+  // A refunded one-time purchase (Lifetime / one-time Partner) loses its
+  // access and voids its pending commissions. Refunded subscription
+  // invoices don't touch the subscription itself.
+  await revokeOneTimePurchase(last.id);
   return c.json({ ok: true, refundId: refund.id, amount: last.amount, currency: last.currency });
 });
 /** Owner: charge a subscriber's card on file (off-session). Body: { amountCents, description? } */
@@ -1883,14 +2181,27 @@ admin.post("/subscribers/:userId/charge", async (c) => {
   if (amount > 1000000) return c.json({ error: "Amount too large." }, 400);
   const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
   if (!s?.stripeCustomerId) return c.json({ error: "No Stripe customer found." }, 404);
-  const pi = await stripe.paymentIntents.create({
-    amount,
-    currency: "usd",
-    customer: s.stripeCustomerId,
-    off_session: true,
-    confirm: true,
-    description: typeof description === "string" ? description.slice(0, 200) : "Manual charge",
-  });
+  let pi: Stripe.PaymentIntent;
+  try {
+    pi = await stripe.paymentIntents.create({
+      amount,
+      currency: "usd",
+      customer: s.stripeCustomerId,
+      off_session: true,
+      confirm: true,
+      description: typeof description === "string" ? description.slice(0, 200) : "Manual charge",
+    });
+  } catch (e: any) {
+    const msg = String(e?.message || "");
+    if (e?.code === "authentication_required") return c.json({ error: "The card needs 3-D Secure authentication — the customer must confirm it." }, 402);
+    return c.json({ error: msg || "Charge failed." }, 402);
+  }
+  // Record it: a manual charge is real money in, same as an invoice payment.
+  if (pi.status === "succeeded") {
+    try {
+      await db.update(subscriptions).set({ totalPaidCents: (s.totalPaidCents ?? 0) + pi.amount }).where(eq(subscriptions.userId, userId));
+    } catch {}
+  }
   return c.json({ ok: true, paymentIntentId: pi.id, amount: pi.amount, status: pi.status });
 });
 /** Owner: grant or revoke the lifetime-50% lock by hand. */
@@ -1954,6 +2265,59 @@ keystone.route("/api/admin", admin);
 
 const DAILY_LIMIT: Record<string, number> = { basic: 0, pro: 100, proplus: -1, lifetime: -1 };
 const AI_MODEL = process.env.AI_MODEL ?? "claude-sonnet-5-5";
+/** Optional fallback model (Render env AI_MODEL_FALLBACK) tried once when
+ * the primary model 404s (retired/unknown ID) or 529s (overloaded). */
+const AI_MODEL_FALLBACK = process.env.AI_MODEL_FALLBACK || "";
+
+/** Turn an Anthropic HTTP failure into an actionable message. A bare 502
+ * "The AI service had a problem" hid three different real causes: a 401
+ * (key invalid/expired — cf. the Dec 11 key-expiry warning), a 404
+ * (model ID wrong or retired), and a 429/529 (rate limit / overloaded). */
+function mapAnthropicError(status: number, detail: string): { status: number; error: string } {
+  const d = detail ? ` ${detail}` : "";
+  if (status === 401) return { status: 401, error: "The AI service key is invalid or expired. The owner needs to check the Anthropic key in Render." };
+  if (status === 403) return { status: 403, error: "The AI service key doesn't have access to this model." };
+  if (status === 404) return { status: 502, error: `The AI model "${AI_MODEL}" was not found — the model ID may be wrong or retired. The owner needs to check AI_MODEL in Render.${d}` };
+  if (status === 429) return { status: 429, error: "The AI service is rate-limited right now. Try again in a moment." };
+  if (status === 529) return { status: 502, error: "The AI service is overloaded right now. Try again in a moment." };
+  return { status: 502, error: `The AI service had a problem (${status}). Try again in a moment.${d}` };
+}
+
+/** One Anthropic messages call with mapped errors and a single fallback-model
+ * retry on 404/529. Throws { status, error } — the file's convention. */
+async function anthropicCall(body: Record<string, any>): Promise<any> {
+  if (!process.env.ANTHROPIC_API_KEY) throw { status: 503, error: "AI is not configured yet." };
+  const attempt = async (model: string): Promise<{ json?: any; err?: { status: number; error: string }; status?: number }> => {
+    let r: Response;
+    try {
+      r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ ...body, model }),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e: any) {
+      return { err: { status: 502, error: `Could not reach the AI service: ${e?.message || "network error"}` } };
+    }
+    if (!r.ok) {
+      const bodyText = await r.text().catch(() => "");
+      console.error("anthropic upstream", r.status, bodyText.slice(0, 500));
+      let detail = "";
+      try { detail = (JSON.parse(bodyText)?.error?.message) || ""; } catch { /* raw body stays out of the user message */ }
+      return { err: mapAnthropicError(r.status, detail), status: r.status };
+    }
+    return { json: await r.json() };
+  };
+  const first = await attempt(AI_MODEL);
+  if (first.json) return first.json;
+  if ((first.status === 404 || first.status === 529) && AI_MODEL_FALLBACK && AI_MODEL_FALLBACK !== AI_MODEL) {
+    console.warn(`[anthropic] ${AI_MODEL} failed (${first.status}), retrying once with fallback model ${AI_MODEL_FALLBACK}`);
+    const second = await attempt(AI_MODEL_FALLBACK);
+    if (second.json) return second.json;
+    throw second.err;
+  }
+  throw first.err;
+}
 const JSON_ONLY = "Return ONLY valid JSON, no markdown fences, no commentary. ";
 const NO_HYPE = "Do not promise rankings, guaranteed results, lower ad costs, or exclusivity. Keep claims honest and specific. ";
 
@@ -1985,23 +2349,18 @@ async function aiFunnelData(userId: string, industry: string, business: string, 
   if (!process.env.ANTHROPIC_API_KEY) throw { status: 503, error: "AI is not configured yet." };
   let data: any;
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model: AI_MODEL, max_tokens: 2500,
-        system: FUNNEL_SYSTEM,
-        messages: [{ role: "user", content: `Industry: ${industry}\nBusiness name: ${business}` }],
-      }),
+    const j: any = await anthropicCall({
+      max_tokens: 2500,
+      system: FUNNEL_SYSTEM,
+      messages: [{ role: "user", content: `Industry: ${industry}\nBusiness name: ${business}` }],
     });
-    if (!r.ok) {
-      const bodyText = await r.text().catch(() => "");
-      console.error("anthropic upstream", r.status, bodyText.slice(0, 500));
-      throw { status: 502, error: "The AI service had a problem. Try again in a moment." };
-    }
-    const j: any = await r.json();
     const text = (j.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n").trim();
-    data = JSON.parse(text);
+    // Claude sometimes wraps the JSON in prose/fences despite the prompt.
+    // Try a straight parse, then a JSON-substring extraction, before giving up.
+    try { data = JSON.parse(text); } catch {
+      const m = text.match(/\{[\s\S]*\}/);
+      try { data = m ? JSON.parse(m[0]) : null; } catch { data = null; }
+    }
   } catch (e: any) {
     if (e?.status) throw e;
     throw { status: 502, error: "Could not generate the funnel. Try again." };
@@ -2026,17 +2385,17 @@ async function aiFunnelData(userId: string, industry: string, business: string, 
 /** Write a video ad script with the AI: hooks, timed script, on-screen cues, CTA. */
 async function aiVideoAdScript(product: string, audience: string, format: string, length: string): Promise<string> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("AI is not configured yet.");
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: AI_MODEL, max_tokens: 2000,
+  let j: any;
+  try {
+    j = await anthropicCall({
+      max_tokens: 2000,
       system: "You write short-form video ad scripts. Be direct, punchy, honest — no hype, no fake claims, no invented testimonials. Format the output as:\n\nHOOKS (3 options, first 3 seconds each)\n\nSCRIPT (with [0:00] timestamps, spoken lines in quotes, (on-screen text) and [B-roll/visual] cues)\n\nCTA (exact closing line)\n\nKeep it tight and speakable.",
       messages: [{ role: "user", content: `Product: ${product}\nAudience: ${audience}\nFormat: ${format}\nLength: ${length}` }],
-    }),
-  });
-  if (!r.ok) throw new Error("The AI service had a problem. Try again in a moment.");
-  const j: any = await r.json();
+    });
+  } catch (e: any) {
+    // runAssistantTool's outer catch reads e.message, not e.error.
+    throw new Error(e?.error || "The AI service had a problem. Try again in a moment.");
+  }
   return (j.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n").trim();
 }
 
@@ -2172,31 +2531,99 @@ export async function webSearch(query: string, timeRange?: string): Promise<any>
     const res = await tavilySearch(query, timeRange);
     return { source: "tavily", answer: res.answer, citations: res.citations ?? [] };
   } catch (e: any) {
-    if (/not configured/i.test(e?.message || "")) {
+    // Fall back to Perplexity on ANY Tavily failure — not only a missing
+    // key. A 401 (bad key), 429 (free credits exhausted), timeout, or
+    // network error used to throw straight through and the fallback never
+    // ran. If Perplexity fails too, name both providers in the error.
+    try {
       const res = await perplexitySearch(query);
       return { source: "perplexity", answer: res.answer, citations: res.citations ?? [] };
+    } catch (e2: any) {
+      throw new Error(`Web search failed on both providers. Tavily: ${String(e?.message || "").slice(0, 150)} Perplexity: ${String(e2?.message || "").slice(0, 150)}`);
     }
-    throw e;
   }
 }
 
-/** Fetch a public URL and return its readable text. No JS rendering, no login — public pages only. */
+/** Fetch a public URL and return its readable text. No JS rendering, no login — public pages only.
+ * SSRF guard: the host is resolved and rejected when it is loopback, a
+ * private/LAN address, link-local (incl. cloud metadata 169.254.169.254),
+ * or a metadata hostname — and redirects are followed manually so each hop
+ * is re-checked. The download is capped at 2 MB. (Paying users only, but
+ * a fetch to localhost/metadata must never be possible from a user URL.) */
+const FETCH_BLOCKED_HOSTS = new Set(["localhost", "metadata.google.internal", "metadata"]);
+function isPrivateIp(ip: string): boolean {
+  const m = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+  }
+  const v6 = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (v6 === "::1" || v6.startsWith("fe80:") || v6.startsWith("fc") || v6.startsWith("fd")) return true;
+  return false;
+}
+async function assertPublicHost(hostname: string): Promise<string | null> {
+  const host = hostname.toLowerCase();
+  if (FETCH_BLOCKED_HOSTS.has(host)) return "That host is not allowed.";
+  if (isPrivateIp(host)) return "That address is not allowed.";
+  try {
+    const { lookup } = await import("node:dns/promises");
+    const addrs = await lookup(host, { all: true });
+    if (addrs.some((a: any) => isPrivateIp(a.address))) return "That host resolves to a private address.";
+  } catch { return "Could not resolve that host."; }
+  return null;
+}
+/** Read a response body as text, aborting past maxBytes (avoids downloading
+ * an unbounded body before the slice). */
+async function readBodyCapped(r: Response, maxBytes: number): Promise<string> {
+  const reader = r.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error("page too large"); }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 export async function fetchPageText(rawUrl: string): Promise<any> {
-  let url: string;
-  try { url = new URL(rawUrl).toString(); } catch { return { error: "That doesn't look like a valid URL." }; }
-  if (!/^https?:\/\//i.test(url)) return { error: "Only http(s) URLs can be fetched." };
-  const r = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", Accept: "text/html,application/xhtml+xml" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(20000),
-  });
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { return { error: "That doesn't look like a valid URL." }; }
+  if (!/^https?:$/i.test(parsed.protocol)) return { error: "Only http(s) URLs can be fetched." };
+  let current = parsed.toString();
+  let r: Response | null = null;
+  for (let hop = 0; hop <= 5; hop++) {
+    const blocked = await assertPublicHost(new URL(current).hostname);
+    if (blocked) return { error: blocked };
+    r = await fetch(current, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", Accept: "text/html,application/xhtml+xml" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (r.status >= 300 && r.status < 400) {
+      const loc = r.headers.get("location");
+      if (!loc) return { error: `Could not fetch that page (HTTP ${r.status}).` };
+      try { current = new URL(loc, current).toString(); } catch { return { error: "That page redirects to an invalid URL." }; }
+      continue;
+    }
+    break;
+  }
+  if (!r) return { error: "Could not fetch that page." };
   if (!r.ok) return { error: `Could not fetch that page (HTTP ${r.status}).` };
   const ct = (r.headers.get("content-type") || "").toLowerCase();
-  const bodyText = await r.text();
-  if (ct.includes("application/json")) return { url, contentType: ct, text: bodyText.slice(0, 8000) };
+  let bodyText: string;
+  try { bodyText = await readBodyCapped(r, 2 * 1024 * 1024); }
+  catch { return { error: "That page is too large to read." }; }
+  if (ct.includes("application/json")) return { url: parsed.toString(), contentType: ct, text: bodyText.slice(0, 8000) };
   const plain = htmlToText(bodyText).slice(0, 12000);
-  if (!plain) return { url, error: "The page had no readable text (it may need JavaScript or a login)." };
-  return { url, text: plain };
+  if (!plain) return { url: parsed.toString(), error: "The page had no readable text (it may need JavaScript or a login)." };
+  return { url: parsed.toString(), text: plain };
 }
 
 /** Execute one assistant tool call. Always returns a JSON-able object (never throws). */
@@ -2339,7 +2766,7 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
       }
       case "generate_image": {
         if (!openaiConfigured()) return { error: "Image generation is not connected yet." };
-        const q = await studioQuota(userId, false);
+        const q = await studioQuota(userId, isAdmin);
         if (!q.ok) return { error: q.error };
         const prompt = clean(input?.prompt, 1000);
         if (!prompt) return { error: "Describe the image to create." };
@@ -2351,7 +2778,7 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
       }
       case "text_to_speech": {
         if (!openaiConfigured()) return { error: "Voiceover is not connected yet." };
-        const q = await studioQuota(userId, false);
+        const q = await studioQuota(userId, isAdmin);
         if (!q.ok) return { error: q.error };
         const text = clean(input?.text, 4000);
         if (!text) return { error: "Provide the text to speak." };
@@ -2504,17 +2931,7 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
     const aName = await getSetting(user.id, "assistant_name") || "Assistant";
     const personality = await buildPersonality(user.id);
     const sysPrompt = `Your name is ${aName}. The user named you this — always introduce yourself as ${aName} and sign off as ${aName} when natural.\n\n${ASSISTANT_SYSTEM}${personality}`;
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs }),
-    });
-    if (!r.ok) {
-      const bodyText = await r.text().catch(() => "");
-      console.error("anthropic upstream", r.status, bodyText.slice(0, 500));
-      throw { status: 502, error: "The AI service had a problem. Try again in a moment." };
-    }
-    return r.json();
+    return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
   };
 
   try {
@@ -2676,13 +3093,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         const aName = await getSetting(user.id, "assistant_name") || "Assistant";
         const personality = await buildPersonality(user.id);
         const sysPrompt = `Your name is ${aName}. The user named you this — refer to yourself as ${aName}.\n\n${AGENT_SYSTEM}${personality}`;
-        const r = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          body: JSON.stringify({ model: AI_MODEL, max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs }),
-        });
-        if (!r.ok) throw { status: 502, error: "The AI service had a problem. Try again in a moment." };
-        return r.json();
+        return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
       };
 
       try {

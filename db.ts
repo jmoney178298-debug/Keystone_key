@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS user (id text PRIMARY KEY, name text NOT NULL, email 
 CREATE TABLE IF NOT EXISTS session (id text PRIMARY KEY, expiresAt date NOT NULL, token text NOT NULL UNIQUE, createdAt date NOT NULL, updatedAt date NOT NULL, ipAddress text, userAgent text, userId text NOT NULL REFERENCES user(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS account (id text PRIMARY KEY, accountId text NOT NULL, providerId text NOT NULL, userId text NOT NULL REFERENCES user(id) ON DELETE CASCADE, accessToken text, refreshToken text, idToken text, accessTokenExpiresAt date, refreshTokenExpiresAt date, scope text, password text, createdAt date NOT NULL, updatedAt date NOT NULL);
 CREATE TABLE IF NOT EXISTS verification (id text PRIMARY KEY, identifier text NOT NULL, value text NOT NULL, expiresAt date NOT NULL, createdAt date, updatedAt date);
-CREATE TABLE IF NOT EXISTS subscriptions (user_id text PRIMARY KEY, stripe_customer_id text NOT NULL, stripe_subscription_id text, plan text NOT NULL DEFAULT 'pro', status text NOT NULL DEFAULT 'incomplete', current_period_end integer, total_paid_cents integer NOT NULL DEFAULT 0, updated_at integer NOT NULL);
+CREATE TABLE IF NOT EXISTS subscriptions (user_id text PRIMARY KEY, stripe_customer_id text NOT NULL, stripe_subscription_id text, plan text NOT NULL DEFAULT 'basic', status text NOT NULL DEFAULT 'incomplete', current_period_end integer, total_paid_cents integer NOT NULL DEFAULT 0, updated_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS stripe_events (id text PRIMARY KEY, created_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS prospects (id integer PRIMARY KEY AUTOINCREMENT, user_id text NOT NULL, business_name text NOT NULL, contact_name text, email text, phone text, website text, industry text, city text, stage text NOT NULL DEFAULT 'new', deal_value integer, notes text, created_at integer NOT NULL, updated_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS ai_usage (user_id text NOT NULL, day text NOT NULL, n integer NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day));
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS funnel_leads (id integer PRIMARY KEY AUTOINCREMENT, f
 CREATE TABLE IF NOT EXISTS lifetime_access (user_id text PRIMARY KEY, stripe_customer_id text NOT NULL, created_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS partner_access (user_id text PRIMARY KEY, stripe_customer_id text NOT NULL, stripe_subscription_id text, created_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS affiliates (id integer PRIMARY KEY AUTOINCREMENT, user_id text NOT NULL UNIQUE, code text NOT NULL UNIQUE, tier text NOT NULL DEFAULT 'affiliate', status text NOT NULL DEFAULT 'active', elite integer NOT NULL DEFAULT 0, elite_kind text, created_at integer NOT NULL);
-CREATE TABLE IF NOT EXISTS referrals (id integer PRIMARY KEY AUTOINCREMENT, affiliate_id integer NOT NULL, user_id text NOT NULL, kind text NOT NULL, amount_cents integer NOT NULL, commission_cents integer NOT NULL, payout_status text NOT NULL DEFAULT 'pending', stripe_event_id text UNIQUE, created_at integer NOT NULL);
+CREATE TABLE IF NOT EXISTS referrals (id integer PRIMARY KEY AUTOINCREMENT, affiliate_id integer NOT NULL, user_id text NOT NULL, kind text NOT NULL, amount_cents integer NOT NULL, commission_cents integer NOT NULL, payout_status text NOT NULL DEFAULT 'pending', stripe_event_id text UNIQUE, stripe_subscription_id text, stripe_session_id text, created_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS ideas (id integer PRIMARY KEY AUTOINCREMENT, user_id text NOT NULL, title text NOT NULL, body text NOT NULL, status text NOT NULL DEFAULT 'new', created_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_conversations (id integer PRIMARY KEY AUTOINCREMENT, user_id text NOT NULL, title text NOT NULL DEFAULT 'New chat', created_at integer NOT NULL, updated_at integer NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_messages (id integer PRIMARY KEY AUTOINCREMENT, conversation_id integer NOT NULL, role text NOT NULL, content text NOT NULL, created_at integer NOT NULL);
@@ -61,6 +61,16 @@ const ALTERS = [
   "ALTER TABLE affiliates ADD COLUMN phone text",
   "ALTER TABLE affiliates ADD COLUMN address text",
   "ALTER TABLE subscriptions ADD COLUMN total_paid_cents integer NOT NULL DEFAULT 0",
+  "ALTER TABLE referrals ADD COLUMN stripe_subscription_id text",
+  "ALTER TABLE referrals ADD COLUMN stripe_session_id text",
+];
+
+// Indexes for hot webhook/admin lookups (no-ops when they already exist).
+const INDEXES = [
+  "CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe_sub ON subscriptions(stripe_subscription_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referrals_user ON referrals(user_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referrals_sub ON referrals(stripe_subscription_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referrals_session ON referrals(stripe_session_id)",
 ];
 
 async function initDb(): Promise<void> {
@@ -68,6 +78,9 @@ async function initDb(): Promise<void> {
   await client.executeMultiple(CREATE_TABLES);
   for (const stmt of ALTERS) {
     try { await client.execute(stmt); } catch { /* column already exists */ }
+  }
+  for (const stmt of INDEXES) {
+    try { await client.execute(stmt); } catch { /* index already exists */ }
   }
 }
 
