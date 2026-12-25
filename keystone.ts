@@ -3276,6 +3276,21 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           messages.push({ role: "user", content: results });
         }
         if (!done) finalText = "I ran out of steps. Ask me to continue and I'll pick up where I left off.";
+        // Deterministic guard: brain sometimes says "Done" without calling
+        // generate_image. If user asked for an image and none was produced, run it.
+        if (!mediaOut.length && /\b(generate|create|make|draw|design)\b[^.]*\b(image|picture|photo|artwork|logo|poster)\b/i.test(goal)) {
+          send({ type: "tool", text: "Creating image", tool: "generate_image", detail: "", address: "" });
+          try {
+            const url = await imageWithFallback(goal.slice(0, 1000));
+            await db.insert(mediaJobs).values({ userId: user.id, kind: "image", prompt: goal.slice(0, 1000), status: "done", resultUrl: url });
+            mediaOut.push(`![Generated image](${url})`);
+            if (/^done\.?$/i.test(finalText.trim())) finalText = "Here's your image:";
+            send({ type: "tool_done", text: "Creating image", tool: "generate_image", ok: true });
+          } catch (e: any) {
+            finalText = `I couldn't generate that image. ${e?.message || "Image generation failed."}`;
+            send({ type: "tool_done", text: "Creating image", tool: "generate_image", ok: false });
+          }
+        }
         for (const m of mediaOut) { const u = m.match(/\(([^)]+)\)/)?.[1] || ""; if (u && !finalText.includes(u)) finalText += `\n\n${m}`; }
         // Persist the turn (only on success).
         await db.insert(assistantMessages).values([
