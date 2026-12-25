@@ -61,10 +61,33 @@ const ASPECT_RATIO: Record<VideoFormat, string> = {
  * is a look id, so groups are flattened to their looks.
  */
 export async function heygenListAvatars(): Promise<any[]> {
+  // /v3/avatars returns avatar GROUPS; group ids are NOT renderable and
+  // POST /v3/videos rejects them with avatar_not_found. The renderable
+  // avatar_id is a LOOK id from /v3/avatars/looks. Private (owner's own)
+  // looks first, then public presets.
+  const [priv, pub] = await Promise.all([
+    heygenFetch("/v3/avatars/looks?ownership=private&limit=50").catch(() => null),
+    heygenFetch("/v3/avatars/looks?ownership=public&limit=50").catch(() => null),
+  ]);
+  const raw = [...listFrom(priv), ...listFrom(pub)];
+  if (raw.length) {
+    return raw
+      .filter((look: any) => look?.id && (!look?.status || look.status === "completed"))
+      .map((look: any) => ({
+        avatar_id: look.id,
+        avatar_name: look?.name ?? look?.avatar_name ?? "Avatar",
+        gender: look?.gender ?? null,
+        preview_image_url: look?.preview_image_url ?? look?.image_url ?? null,
+        preview_video_url: look?.preview_video_url ?? null,
+        language: look?.language,
+        default_voice_id: look?.default_voice_id ?? null,
+        supported_api_engines: look?.supported_api_engines ?? null,
+      }));
+  }
   const j = await heygenFetch("/v3/avatars?limit=50");
-  const raw = listFrom(j);
+  const rawGroups = listFrom(j);
   const out: any[] = [];
-  for (const item of raw) {
+  for (const item of rawGroups) {
     const looks = item?.looks ?? item?.avatar_looks ?? [];
     if (Array.isArray(looks) && looks.length) {
       for (const look of looks) {
@@ -151,7 +174,7 @@ export async function heygenGenerateVideo(opts: GenerateVideoOpts): Promise<{ vi
     type: "avatar",
     avatar_id: avatarId,
     script: opts.script,
-    title: opts.title ?? "AIU video",
+    title: opts.title ?? "Javarez video",
     aspect_ratio: ASPECT_RATIO[format],
     resolution: "720p",
   };
@@ -162,7 +185,7 @@ export async function heygenGenerateVideo(opts: GenerateVideoOpts): Promise<{ vi
   } catch (e: any) {
     // Stock avatar rejected ("Avatar not found") — retry once with the
     // owner's custom avatar, which HeyGen accepts on this account.
-    if (!/avatar not found/i.test(e?.message ?? "")) throw e;
+    if (!/avatar.not.found/i.test(e?.message ?? "")) throw e;
     if (!avatars.length) avatars = await heygenListAvatars();
     const custom = avatars.find((x: any) => /javier/i.test(x.avatar_name ?? ""));
     if (!custom || custom.avatar_id === avatarId) throw e;
