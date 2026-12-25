@@ -16,7 +16,7 @@ import { blgConfigured, blgGetArticle, blgListArticles, blgSyncArticles, blgUpse
 import { heygenConfigured, heygenGenerateVideo, heygenVideoStatus, heygenListAvatars } from "./heygen";
 import fs from "node:fs";
 import path from "node:path";
-import { generateImage, leonardoConfigured, openaiConfigured, removeBackground, textToSpeech } from "./media";
+import { generateImage, leonardoConfigured, leonardoGenerateImage, openaiConfigured, removeBackground, textToSpeech } from "./media";
 
 /** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
  * Flux Schnell (cheap/fast) when OpenAI has no credits or fails. */
@@ -25,6 +25,10 @@ async function imageWithFallback(prompt: string, opts: { style?: string; size?: 
   if (openaiConfigured()) {
     try { return await generateImage(prompt, opts); }
     catch (e: any) { failures.push(`OpenAI: ${e?.message || "failed"}`); }
+  }
+  if (leonardoConfigured()) {
+    try { return await leonardoGenerateImage(opts.style ? `${prompt}, ${opts.style} style` : prompt); }
+    catch (e: any) { failures.push(`Leonardo: ${e?.message || "failed"}`); }
   }
   try {
     const { replicateRun } = await import("./integrations");

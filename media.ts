@@ -128,3 +128,32 @@ export async function removeBackground(imageUrl: string): Promise<Buffer> {
   if (!out.ok) throw new Error("Could not download the result image.");
   return downloadCapped(out, 10 * 1024 * 1024, "Result image");
 }
+
+/** Generate an image with Leonardo AI. Returns image URL. */
+export async function leonardoGenerateImage(prompt: string): Promise<string> {
+  const key = process.env.LEONARDO_API_KEY;
+  if (!key) throw new Error("Leonardo not configured.");
+  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json", accept: "application/json" };
+  const r = await fetch("https://cloud.leonardo.ai/api/rest/v1/generations", {
+    method: "POST", headers,
+    body: JSON.stringify({ prompt: prompt.slice(0, 1000), width: 1024, height: 1024, num_images: 1 }),
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw leonardoError(r.status, String(j?.error?.message || j?.error || "").slice(0, 200));
+  const genId = j?.sdGenerationJob?.generationId;
+  if (!genId) throw new Error("Leonardo returned no generation id.");
+  const deadline = Date.now() + 3 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((res) => setTimeout(res, 4000));
+    const gr = await fetch(`https://cloud.leonardo.ai/api/rest/v1/generations/${genId}`, { headers });
+    const gj: any = await gr.json().catch(() => ({}));
+    const gen = gj?.generations_by_pk;
+    if (gen?.status === "COMPLETE") {
+      const url = gen?.generated_images?.[0]?.url;
+      if (url) return url;
+      throw new Error("Leonardo completed with no image.");
+    }
+    if (gen?.status === "FAILED") throw new Error("Leonardo generation failed.");
+  }
+  throw new Error("Leonardo generation timed out.");
+}
