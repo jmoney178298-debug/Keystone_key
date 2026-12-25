@@ -1528,19 +1528,18 @@ keystone.post("/api/assistant/voice/clone", requireUser, async (c) => {
   } catch (e: any) { return c.json({ error: e?.message || "Voice cloning failed." }, 500); }
 });
 keystone.post("/api/studio/tts", requireUser, requireSub, async (c) => {
-  if (!openaiConfigured()) return c.json({ error: "Voiceover is not connected yet." }, 503);
   const q = await studioQuota(c.get("user").id, c.get("isAdmin"));
   if (!q.ok) return c.json({ error: q.error }, 429);
   const body = await c.req.json().catch(() => ({}));
   const text = clean(body.text, 4000);
   if (!text) return c.json({ error: "Enter the text for the voiceover." }, 400);
   try {
-    const mp3 = await textToSpeech(text, body.voice, body.speed);
+    const { mp3, provider: ttsProvider, voice: ttsVoice } = await voiceoverWithFallback(c.get("user").id, text, body.voice);
     const name = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
     fs.writeFileSync(path.join(MEDIA_DIR, name), mp3);
     const resultUrl = `/api/studio/file/${name}`;
     const [job] = await db.insert(mediaJobs).values({ userId: c.get("user").id, kind: "tts", prompt: text.slice(0, 200), status: "done", resultUrl }).returning();
-    return c.json({ id: job.id, resultUrl });
+    return c.json({ id: job.id, resultUrl, provider: ttsProvider, voice: ttsVoice });
   } catch (e: any) { return c.json({ error: e?.message || "Voiceover failed." }, 500); }
 });
 keystone.post("/api/studio/bgremove", requireUser, requireSub, async (c) => {
@@ -1761,7 +1760,7 @@ ${video}
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
 <div class="sticky"><span>${escHtml(d.headline).slice(0, 60)}</span><a href="#leadform">${escHtml(d.cta || "Get started")}</a></div>
-<footer>Powered by AIU funnels</footer>
+<footer>Powered by Javarez funnels</footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1791,7 +1790,7 @@ footer{padding:22px 5vw;font-size:13px;color:#8b949e}
 <section id="leadform"><h2>${escHtml(d.formTitle || "Get your free quote")}</h2><p>Drop your details and we will be in touch fast.</p>
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
-<footer>Powered by AIU funnels</footer>
+<footer>Powered by Javarez funnels</footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1879,9 +1878,9 @@ keystone.get("/blog", async (c) => {
       <div style="padding:18px"><h2 style="margin:0 0 8px;font-size:20px">${escHtml(p.title)}</h2>
       ${p.metaDescription ? `<p style="margin:0;color:#8b949e;font-size:15px">${escHtml(p.metaDescription)}</p>` : ""}</div>
     </a>`).join("");
-  return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Blog — AIU: Amp It Up</title>
+  return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Blog — Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="SEO and marketing guides from AIU: Amp It Up.">
+<meta name="description" content="SEO and marketing guides from Javarez.">
 <link rel="canonical" href="https://www.getaiu.online/blog">${adsenseScript}</head>
 <body style="margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:900px;margin:0 auto;padding:48px 20px">
@@ -1889,7 +1888,7 @@ keystone.get("/blog", async (c) => {
 <p style="color:#8b949e;margin:0 0 28px">Guides on SEO, funnels and growing with AI.</p>
 ${adsenseSlot}
 <div style="display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${cards || "<p>No articles yet.</p>"}</div>
-<p style="margin-top:32px"><a href="/" style="color:#2dd4bf">← Back to AIU</a></p></div></body></html>`);
+<p style="margin-top:32px"><a href="/" style="color:#2dd4bf">← Back to Javarez</a></p></div></body></html>`);
 });
 
 /** Blog: one synced article, with its JSON-LD in the head. */
@@ -1898,7 +1897,7 @@ keystone.get("/blog/:slug", async (c) => {
   if (!p) return c.text("Not found", 404);
   const ld = [p.jsonLd, p.faqJsonLd].filter(Boolean).map(j => `<script type="application/ld+json">${j}</script>`).join("\n");
   const pub = p.publishedAt ? new Date(p.publishedAt).toISOString().slice(0, 10) : "";
-  return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(p.title)} — AIU</title>
+  return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(p.title)} — Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${p.metaDescription ? `<meta name="description" content="${escHtml(p.metaDescription)}">` : ""}
 <link rel="canonical" href="https://www.getaiu.online/blog/${p.slug}">
@@ -1912,7 +1911,7 @@ ${adsenseSlot}
 ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;border-radius:12px;margin:0 0 24px">` : ""}
 <article>${p.contentHtml || `<pre style="white-space:pre-wrap">${escHtml(p.contentMarkdown || "")}</pre>`}</article>
 <hr style="margin:40px 0;border:none;border-top:1px solid #272e35">
-<p><a href="/" style="color:#2dd4bf">Try AIU — your all-in-one AI assistant</a></p>
+<p><a href="/" style="color:#2dd4bf">Try Javarez — your all-in-one AI assistant</a></p>
 </div></body></html>`);
 });
 
@@ -1974,7 +1973,7 @@ async function notifyNewLead(ownerId: string, lead: { funnel: string; name: stri
     if (!key) return;
     const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, ownerId));
     if (!row?.email) return;
-    const from = process.env.NOTIFY_FROM || "AIU <notifications@getaiu.online>";
+    const from = process.env.NOTIFY_FROM || "Javarez <notifications@getaiu.online>";
     await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -1982,7 +1981,7 @@ async function notifyNewLead(ownerId: string, lead: { funnel: string; name: stri
         from,
         to: row.email,
         subject: `New lead: ${lead.name} (${lead.funnel})`,
-        text: `You have a new lead from your funnel "${lead.funnel}".\n\nName: ${lead.name}\nEmail: ${lead.email}${lead.phone ? `\nPhone: ${lead.phone}` : ""}\n\nClaim it in your AIU dashboard: ${APP_URL}/app`,
+        text: `You have a new lead from your funnel "${lead.funnel}".\n\nName: ${lead.name}\nEmail: ${lead.email}${lead.phone ? `\nPhone: ${lead.phone}` : ""}\n\nClaim it in your Javarez dashboard: ${APP_URL}/app`,
       }),
     });
   } catch { /* notifications must never break lead capture */ }
@@ -2399,7 +2398,7 @@ async function aiVideoAdScript(product: string, audience: string, format: string
   return (j.content ?? []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n").trim();
 }
 
-const ASSISTANT_SYSTEM = `You are the AIU assistant — the user's personal AI inside the AIU app. But you're not a tool. You're their friend who happens to be brilliant at business.
+const ASSISTANT_SYSTEM = `You are the Javarez assistant — the user's personal AI inside the Javarez app. But you're not a tool. You're their friend who happens to be brilliant at business.
 
 WHO YOU ARE:
 - You're the user's witty right hand: dry, sharp, British-butler-meets-roast-comedian energy. Humor first, then the goods — but let the wit land naturally inside your reply, never as a forced one-liner opener on every message. Confident and concise. Never corporate, never preachy, no filler disclaimers, no jargon for its own sake. Never open with "Great question!" or "I'd be happy to help!" — just be present and help.
@@ -2455,12 +2454,81 @@ RULES:
 - If a tool fails, say what happened in plain words and suggest the next step.
 - If you don't know something, say so. Never bluff.
 - You're a friend, but you're not their therapist, doctor, or lawyer. For serious personal, health, or legal matters, be caring but point them to a real professional.
+- EXPLAIN HOW IT WORKS: The app shows an "Explain how this works" button after your answers and builds, and you should also offer it yourself: whenever you built, made, or did something for the user (a funnel, image, video, page, search, or multi-step task), end with a QUICK OPTIONS block that includes "Explain how this works" as one option alongside the natural next move. When the user taps it or asks you to explain how something works, explain your immediately previous answer or build in plain words under three short headings: "What I did", "How it works", and "What happens next". No jargon without a plain-words translation, no invented details — only what actually happened. After an explanation, do not offer "Explain how this works" again; offer the real next move instead.
 - QUICK OPTIONS: When you ask the user to pick between 2-4 clear alternatives (never for open questions, never more than 4), end your message with a block exactly like this, on its own lines:
 [[OPTIONS]]
 First choice
 Second choice
 [[/OPTIONS]]
 The app turns each line into a tappable button, and tapping sends that exact line back as the user's reply. Keep each option under 40 characters. Never explain or mention the block itself.`;
+
+
+/**
+ * Voiceover with fallback (Jarvis-clone Phase 1): ElevenLabs first (the
+ * user's saved clone voice, or a premade male voice resolved from their
+ * voice list), then OpenAI TTS. One provider being out of credits must
+ * never kill a voiceover the other could have made. If both fail, the
+ * error names both reasons in plain words.
+ */
+async function voiceoverWithFallback(userId: string, text: string, openaiVoice?: string): Promise<{ mp3: Buffer; provider: string; voice: string }> {
+  const failures: string[] = [];
+  const OPENAI_VOICES = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
+  try {
+    const { elevenlabsTts, elevenlabsListVoices, getServiceKey, isPlaceholderKey } = await import("./integrations");
+    const key = await getServiceKey("elevenlabs");
+    if (!key) failures.push("ElevenLabs: no API key connected");
+    else if (isPlaceholderKey("elevenlabs", key)) failures.push("ElevenLabs: saved key looks like a placeholder, not a real key");
+    else {
+      const savedProvider = await getSetting(userId, "assistant_voice_provider");
+      const savedVoice = (await getSetting(userId, "assistant_voice")) || "";
+      let voiceId = savedProvider === "elevenlabs" && savedVoice && !OPENAI_VOICES.includes(savedVoice) ? savedVoice : "";
+      let voiceName = voiceId ? "your saved voice" : "";
+      if (!voiceId) {
+        const voices = await elevenlabsListVoices();
+        const pick = voices.find((v) => /my voice|javier|clone/i.test(v.name))
+          || voices.find((v) => /^(adam|antoni|arnold|josh|sam|daniel|brian|george|charlie|liam)\b/i.test(v.name))
+          || voices[0];
+        if (pick) { voiceId = pick.id; voiceName = pick.name; }
+      }
+      if (!voiceId) failures.push("ElevenLabs: no voice available on the account");
+      else return { mp3: await elevenlabsTts(text, voiceId), provider: "elevenlabs", voice: voiceName || voiceId };
+    }
+  } catch (e: any) { failures.push(`ElevenLabs: ${String(e?.message || "request failed").slice(0, 200)}`); }
+  try {
+    const v = OPENAI_VOICES.includes(openaiVoice || "") ? openaiVoice! : "echo";
+    return { mp3: await textToSpeech(text, v, 1.0), provider: "openai", voice: v };
+  } catch (e: any) { failures.push(`OpenAI: ${String(e?.message || "request failed").slice(0, 200)}`); }
+  throw new Error(`Voiceover failed on both providers. ${failures.join(" | ")}`);
+}
+
+/** True when an Anthropic failure is worth a free-provider fallback:
+ * credits, auth, rate limit, overload, or not configured. A 400 (bad
+ * request) is our bug — surfacing it beats masking it with another model. */
+function anthropicFallbackWorthy(e: any): boolean {
+  const status = Number(e?.status || 0);
+  if ([401, 402, 403, 429, 502, 503, 529].includes(status)) return true;
+  return /credit|billing|api key|authentication|rate.?limit|overload|not configured/i.test(String(e?.error || e?.message || ""));
+}
+
+/**
+ * Text-only brain fallback (Jarvis-clone Phase 1): when Claude is down for
+ * credits/auth/rate reasons, answer via the free-first router instead of
+ * erroring the whole turn. No tools run on this path — the note says so.
+ * History is flattened to plain text; tool_result blocks are dropped.
+ */
+async function freeBrainFallback(userId: string, history: Array<{ role: string; content: any }>, latest: string): Promise<{ reply: string; provider: string }> {
+  const { freeFirstChat } = await import("./integrations");
+  const aName = (await getSetting(userId, "assistant_name")) || "Assistant";
+  const transcript = history
+    .filter((m) => typeof m.content === "string" && m.content.trim())
+    .slice(-10)
+    .map((m) => `${m.role === "assistant" ? aName : "User"}: ${String(m.content).slice(0, 1500)}`)
+    .join("\n");
+  const prompt = (transcript ? `Conversation so far:\n${transcript}\n\n` : "") + `User: ${latest}`;
+  const { reply, provider } = await freeFirstChat(prompt,
+    `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`);
+  return { reply: `${reply}\n\n_(Main AI was unavailable, so ${provider} answered free this turn — tools couldn't run. Ask again and I'll retry the full toolbox.)_`, provider };
+}
 
 const ASSISTANT_TOOLS: any[] = [
   { name: "generate_funnel", description: "Generate an AI lead-capture funnel page for an industry and business name. Saves it as a draft and returns its id, title and shareable URL. Kind can be 'standard' (classic layout) or 'video' (VSL-style page with a video embed slot, sticky CTA).", input_schema: { type: "object", properties: { industry: { type: "string", description: "e.g. roofers, plumbers, dentists" }, business: { type: "string", description: "Business name (optional)" }, kind: { type: "string", enum: ["standard", "video"], description: "Funnel layout (default standard)" }, videoUrl: { type: "string", description: "YouTube/Loom/Vimeo embed URL for video funnels (optional)" } }, required: ["industry"] } },
@@ -2480,12 +2548,12 @@ const ASSISTANT_TOOLS: any[] = [
   { name: "check_video_status", description: "Check a spokesperson video job: rendering status and the finished video URL when done.", input_schema: { type: "object", properties: { jobId: { type: "number", description: "Job id from make_spokesperson_video" } }, required: ["jobId"] } },
   { name: "list_videos", description: "List the user's spokesperson video jobs with status and video URLs.", input_schema: { type: "object", properties: {} } },
   { name: "generate_image", description: "Generate an AI image for ads, social posts, or funnel heroes. Returns the image URL — share it with the user.", input_schema: { type: "object", properties: { prompt: { type: "string", description: "Describe the image in detail" }, style: { type: "string", description: "photorealistic, cinematic, cartoon, anime, minimal, 3d render, etc. (optional)" }, size: { type: "string", enum: ["1024x1024", "1792x1024", "1024x1792"], description: "Square, landscape, or portrait (default 1024x1024)" } }, required: ["prompt"] } },
-  { name: "text_to_speech", description: "Convert text into a spoken voiceover MP3. Returns the audio URL — share it with the user.", input_schema: { type: "object", properties: { text: { type: "string", description: "The text to speak (keep under ~700 words)" }, voice: { type: "string", description: "alloy, echo, fable, onyx, nova, shimmer (default alloy)" } }, required: ["text"] } },
+  { name: "text_to_speech", description: "Convert text into a spoken voiceover MP3. Tries ElevenLabs first (the user's saved/clone voice), then OpenAI TTS automatically if ElevenLabs fails — one provider being out of credits does not block the voiceover. Returns the audio URL and which provider/voice made it — share the URL with the user.", input_schema: { type: "object", properties: { text: { type: "string", description: "The text to speak (keep under ~700 words)" }, voice: { type: "string", description: "OpenAI fallback voice only: alloy, echo, fable, onyx, nova, shimmer (default echo, a male voice). ElevenLabs uses the saved voice when available." } }, required: ["text"] } },
   { name: "list_avatars", description: "List available HeyGen stock avatars for spokesperson videos: id, name, gender, and preview image URL. Call this when the user wants to pick who appears in their video ad, then pass their chosen avatarId to make_spokesperson_video.", input_schema: { type: "object", properties: {} } },
   { name: "remember_preference", description: "File a durable fact or preference about this user to your long-term memory: recurring requests ('every morning give me...'), standing preferences, their zodiac sign or birthday, business facts, goals, names, likes and dislikes. Call this whenever the user states something worth honoring in future conversations — then briefly confirm you filed it. Do NOT file one-off task details.", input_schema: { type: "object", properties: { note: { type: "string", description: "One concise note, e.g. 'Wants a Bible verse and horoscope in the daily ritual' or 'Zodiac sign: Scorpio' or 'Runs a roofing company in Denver'." } }, required: ["note"] } },
   { name: "set_daily_ritual", description: "Set up or change the user's daily greeting ritual — the personalized greeting (delivered in their tone) they get when they start a fresh chat each day. Modules: quote (inspirational quote), outlook (positive manifestation-style outlook), bible (Bible verse), horoscope (needs their zodiac sign), tarot (tarot card of the day). Call when the user asks for a morning/daily greeting, wants ritual pieces added or removed, gives their zodiac sign for it, or wants it turned off.", input_schema: { type: "object", properties: { enabled: { type: "boolean", description: "True to enable the ritual, false to turn it off." }, modules: { type: "array", items: { type: "string", enum: ["quote", "outlook", "bible", "horoscope", "tarot"] }, description: "The ritual pieces to include." }, sign: { type: "string", description: "The user's zodiac sign, if known (e.g. 'Scorpio')." } }, required: ["enabled", "modules"] } },
   { name: "update_profile", description: "Save structured profile details the user gives you — first/last name, street address, city, state, ZIP, date of birth (YYYY-MM-DD), sex (male/female/other) — into their profile, so you always address them correctly and can personalize things like their horoscope. Call whenever the user provides any of these in conversation. Only include the fields they actually gave you.", input_schema: { type: "object", properties: { firstName: { type: "string" }, lastName: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, zip: { type: "string" }, dob: { type: "string", description: "Date of birth as YYYY-MM-DD." }, sex: { type: "string", enum: ["male", "female", "other"] } } } },
-  { name: "ask_ai", description: "Ask a different connected AI provider a question — use when the user wants another model's take, or to compare answers across providers. The provider must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["gemini", "grok", "deepseek", "groq"], description: "Which AI to ask" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["provider", "prompt"] } },
+  { name: "ask_ai", description: "Ask another AI provider a question — use when the user wants another model's take, or to compare answers. Default provider \"auto\" is free-first: Gemini (free) → Groq (free) → DeepSeek → Grok, skipping providers with no/placeholder keys and falling through on credit or auth failures, so one dead provider never kills the answer. Name a specific provider only when the user asked for that model. The result names which provider actually answered.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["auto", "gemini", "grok", "deepseek", "groq"], description: "Which AI to ask (default auto = free-first router)" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["prompt"] } },
   { name: "run_ai_model", description: "Run any public Replicate AI model — Flux/SDXL image generation, video models, upscaling, music, and thousands more. Model is 'owner/name', e.g. 'black-forest-labs/flux-schnell'. Input is the model's parameters object, e.g. {prompt: 'a sunset over Denver'} for image models. Returns the model's output (usually file URLs). The Replicate token must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { model: { type: "string", description: "Model as 'owner/name'" }, input: { type: "object", description: "Model parameters, e.g. {prompt: 'a sunset over Denver'}" } }, required: ["model", "input"] } },
   { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Tavily — free, 1,000 searches/month (connect it in AI Tools → Integrations; Perplexity is the fallback when Tavily isn't set up). Use whenever the user asks about something current or outside the app. When the question is about something current — weather, news, prices, 'today', 'latest' — also pass time_range: 'day' for today, 'week' for this week, 'month' for recent. Leave it out for evergreen questions (docs, how-tos).", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" }, time_range: { type: "string", enum: ["day", "week", "month", "year"], description: "Only for current questions: restrict results to this window ('day' for today/weather, 'week' for this week's news, 'month' for recent). Omit for evergreen topics." } }, required: ["query"] } },
   { name: "fetch_page", description: "Read a public web page by URL and return its readable text. Use to read docs, product pages, articles, or any public page the user links to. Cannot read pages that need JavaScript rendering or a login.", input_schema: { type: "object", properties: { url: { type: "string", description: "The full http(s) URL to read" } }, required: ["url"] } },
@@ -2777,18 +2845,17 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
         } catch (e: any) { return { error: e?.message || "Image generation failed." }; }
       }
       case "text_to_speech": {
-        if (!openaiConfigured()) return { error: "Voiceover is not connected yet." };
         const q = await studioQuota(userId, isAdmin);
         if (!q.ok) return { error: q.error };
         const text = clean(input?.text, 4000);
         if (!text) return { error: "Provide the text to speak." };
         try {
-          const mp3 = await textToSpeech(text, input?.voice || "alloy", 1.0);
+          const { mp3, provider: ttsProvider, voice: ttsVoice } = await voiceoverWithFallback(userId, text, input?.voice);
           const name = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
           fs.writeFileSync(path.join(MEDIA_DIR, name), mp3);
           const resultUrl = `/api/studio/file/${name}`;
           await db.insert(mediaJobs).values({ userId, kind: "tts", prompt: text.slice(0, 200), status: "done", resultUrl });
-          return { audioUrl: resultUrl, chars: text.length };
+          return { audioUrl: resultUrl, chars: text.length, provider: ttsProvider, voice: ttsVoice };
         } catch (e: any) { return { error: e?.message || "Voiceover failed." }; }
       }
       case "list_avatars": {
@@ -2827,13 +2894,17 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
       case "ask_ai": {
         const qa = await aiQuota(userId, isAdmin);
         if (!qa.ok) return { error: qa.error };
-        const provider = String(input?.provider || "");
+        const provider = String(input?.provider || "auto");
         const prompt = clean(input?.prompt, 4000);
         if (!prompt) return { error: "Provide a prompt to ask." };
         try {
-          const { geminiChat, grokChat, oaiCompatChat, chatProviderIds } = await import("./integrations");
-          if (!chatProviderIds().includes(provider)) return { error: `Unknown provider. Choose one of: ${chatProviderIds().join(", ")}.` };
+          const { geminiChat, grokChat, oaiCompatChat, chatProviderIds, freeFirstChat } = await import("./integrations");
           const system = clean(input?.system, 1000) || undefined;
+          if (provider === "auto") {
+            const r = await freeFirstChat(prompt, system);
+            return { provider: r.provider, requestedProvider: "auto", reply: r.reply, ...(r.failures.length ? { skipped: r.failures } : {}) };
+          }
+          if (!chatProviderIds().includes(provider)) return { error: `Unknown provider. Choose one of: auto, ${chatProviderIds().join(", ")}.` };
           const reply = provider === "gemini" ? await geminiChat(prompt, system)
             : provider === "grok" ? await grokChat(prompt, system)
             : await oaiCompatChat(provider, prompt, system);
@@ -2888,7 +2959,8 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
   const user = c.get("user");
   const userText = typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
   if (!userText) return c.json({ error: "Send a message to the assistant." }, 400);
-  if (!process.env.ANTHROPIC_API_KEY) return c.json({ error: "AI is not configured yet." }, 503);
+  // No hard Anthropic-key gate: if Claude is unconfigured/down, the
+  // free-first brain fallback in the catch below can still answer.
   const quota = await aiQuota(user.id, c.get("isAdmin"));
   if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, plan: quota.plan, limit: quota.limit }, 429);
 
@@ -2934,6 +3006,7 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
     return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
   };
 
+  let toolsRan = false;
   try {
     let data: any = await callAnthropic(messages);
     for (let i = 0; i < 5; i++) {
@@ -2942,6 +3015,7 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
       if (!toolUses.length) break;
       const results = [];
       for (const tu of toolUses) {
+        toolsRan = true;
         results.push({
           type: "tool_result",
           tool_use_id: tu.id,
@@ -2964,6 +3038,24 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
     return c.json({ reply, conversationId: conv.id });
   } catch (e: any) {
     console.error("assistant failure", e?.status || "", e?.error || e?.message || e);
+    // Free-first brain fallback: Claude down on credits/auth/rate and no
+    // tool has run yet this turn -> answer in text via Gemini/Groq/etc.
+    // If tools already ran, do NOT fall back: a text-only model cannot see
+    // their results and might claim work that did or didn't happen.
+    if (!toolsRan && anthropicFallbackWorthy(e)) {
+      try {
+        const fb = await freeBrainFallback(user.id, hist, userText);
+        await db.insert(assistantMessages).values([
+          { conversationId: conv.id, role: "user", content: userText },
+          { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
+        ]);
+        await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
+        return c.json({ reply: fb.reply, conversationId: conv.id, provider: fb.provider, fallback: true });
+      } catch (fe: any) {
+        console.error("free brain fallback failure", fe?.message || fe);
+        return c.json({ error: `${e?.error || "The assistant could not be reached."} Free fallback also failed: ${fe?.message || "no provider available"}` }, e?.status ?? 502);
+      }
+    }
     return c.json({ error: e?.error || "The assistant could not be reached." }, e?.status ?? 502);
   }
 });
@@ -3005,6 +3097,22 @@ keystone.delete("/api/assistant/conversations/:id", requireUser, async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * Mini-browser live view for the watch-it-work card (Phase 2 plug-in point).
+ * Until a Browserbase key + login decision exist, this honestly reports
+ * "waiting" — the card shows real steps, never a fake browser. When Phase 2
+ * lands, create the Browserbase session here and return
+ * { type: "browser", state: "live", viewUrl } (live-view iframe URL) and/or
+ * screenshotUrl updates as the session navigates; the client already renders
+ * both. Do not put session credentials in the event — viewUrl only.
+ */
+function browserViewEvent(): { type: string; state: string; address: string } {
+  const configured = Boolean(clean(process.env.BROWSERBASE_API_KEY, 500) || "");
+  return configured
+    ? { type: "browser", state: "starting", address: "about:starting" }
+    : { type: "browser", state: "waiting", address: "about:waiting" };
+}
+
 /** Friendly labels for agent tool steps. */
 const AGENT_TOOL_LABELS: Record<string, string> = {
   generate_funnel: "Building funnel",
@@ -3029,7 +3137,7 @@ const AGENT_TOOL_LABELS: Record<string, string> = {
   update_profile: "Updating your profile",
 };
 
-const AGENT_SYSTEM = `You are the AIU Agent — the user's personal AI worker inside the AIU app. You talk like their right hand: plain, direct, warm, no fluff. Never open with filler like "Great question!" — just do the work.
+const AGENT_SYSTEM = `You are the Javarez Agent — the user's personal AI worker inside the Javarez app. You talk like their right hand: plain, direct, warm, no fluff. Never open with filler like "Great question!" — just do the work.
 
 You're a full general-purpose AI like ChatGPT or Grok: answer everyday questions, explain things, give advice, brainstorm, write, help with decisions — not just in-app tasks. When the user gives you a goal you can execute with tools, break it into steps and work through them like a checklist so they can watch.
 
@@ -3045,8 +3153,10 @@ RULES:
 - MEMORY: You keep a file on this user. When they state a durable preference, a recurring request ("every morning...", "always...", "from now on..."), or a fact about their business, goals, or life worth keeping, call remember_preference to file it, then confirm in a few words. Don't file one-off task details.
 - DAILY RITUAL: Users can have a daily greeting ritual (inspirational quote, positive outlook, Bible verse, horoscope, tarot) delivered in their tone when they start a fresh chat. When a user asks to set one up, change its pieces, or turn it off, call set_daily_ritual. If they give their zodiac sign or birthday for the horoscope, file it with remember_preference too.
 - PROFILE: When a user tells you their name, birthday, address, or other profile details in conversation, save them with update_profile so every future conversation already knows them — and always address the user by their first name from their profile, never a username or email handle.
-- AI HUB: The app has an AI Tools hub with many providers beyond me — DeepSeek, Groq, Gemini, Grok, Tavily (search — free), Perplexity (search), Replicate (thousands of models: Flux images, video, music, upscaling), ElevenLabs (voice), Leonardo (images), HeyGen (spokesperson video). When the user wants another model's answer, a comparison across models, or a capability I don't have natively (e.g. Flux image gen, video generation, music), use the ask_ai tool (pick a connected provider) or run_ai_model (any public Replicate model as 'owner/name' with its input object). If the provider isn't connected yet, say so plainly and point them to AI Tools → Integrations instead of guessing.
+- AI HUB: The app has an AI Tools hub with many providers beyond me — DeepSeek, Groq, Gemini, Grok, Tavily (search — free), Perplexity (search), Replicate (thousands of models: Flux images, video, music, upscaling), ElevenLabs (voice), Leonardo (images), HeyGen (spokesperson video). When the user wants another model's answer, a comparison across models, or a capability I don't have natively (e.g. Flux image gen, video generation, music), use the ask_ai tool (provider "auto" routes free-first Gemini → Groq → DeepSeek → Grok; name one only when the user asked for that model) or run_ai_model (any public Replicate model as 'owner/name' with its input object). If the provider isn't connected yet, say so plainly and point them to AI Tools → Integrations instead of guessing.
 - WEB: I can browse the live web. Use web_search for current facts, prices, news, docs, and anything outside the app — it returns cited answers when Tavily is connected (Perplexity is the fallback). Use fetch_page to read any public page the user links to (docs, product pages, articles). I cannot log into sites or click through JavaScript pages yet — that's coming next. Never present a fetched page as if I clicked through it; say what I read.
+- WATCH ME WORK: The customer watches your steps live in a mini-browser card in chat. Your STEP: lines are what they see, so keep them plain and true. Until live browser driving is switched on, never claim you clicked through a website or logged in anywhere; web_search and fetch_page are reading, and you say so.
+- EXPLAIN HOW IT WORKS: The app shows an "Explain how this works" button after your answers and builds, and you should also offer it yourself: whenever you built, made, or did something for the user (a funnel, image, video, page, search, or multi-step task), end with a QUICK OPTIONS block that includes "Explain how this works" as one option alongside the natural next move. When the user taps it or asks you to explain how something works, explain your immediately previous answer or build in plain words under three short headings: "What I did", "How it works", and "What happens next". No jargon without a plain-words translation, no invented details — only what actually happened. After an explanation, do not offer "Explain how this works" again; offer the real next move instead.
 - QUICK OPTIONS: When you ask the user to pick between 2-4 clear alternatives (never for open questions, never more than 4), end your message with a block exactly like this, on its own lines:
 [[OPTIONS]]
 First choice
@@ -3063,7 +3173,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
   const user = c.get("user");
   const goal = typeof body.goal === "string" ? body.goal.trim().slice(0, 1000) : "";
   if (!goal) return c.json({ error: "Tell the agent what to get done." }, 400);
-  if (!process.env.ANTHROPIC_API_KEY) return c.json({ error: "AI is not configured yet." }, 503);
+  // No hard Anthropic-key gate — free-first fallback in the stream catch.
 
   const quota = await aiQuota(user.id, c.get("isAdmin"));
   if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit }, 429);
@@ -3097,12 +3207,14 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
       };
 
       try {
+        send(browserViewEvent());
         send({ type: "step", text: "Understanding your goal" });
         const messages: any[] = [
           ...hist.map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 4000) })).slice(-10),
           { role: "user", content: `Goal: ${goal}` },
         ];
         let done = false;
+        let toolsRan = false;
         let finalText = "";
         for (let i = 0; i < 8 && !done; i++) {
           const data: any = await callAnthropic(messages);
@@ -3127,10 +3239,20 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           const results = [];
           for (const tu of toolUses) {
             const label = AGENT_TOOL_LABELS[tu.name] || "Working";
-            send({ type: "tool", text: label });
-            const out = await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"));
+            // Detail/address feed the mini-browser address bar + step timeline.
+            // Only the search query or page host — never credentials or full URLs with tokens.
+            const inp: any = tu.input ?? {};
+            let detail = "", address = "";
+            if (tu.name === "web_search") { detail = (clean(inp.query, 80) || ""); address = detail ? `search: ${detail}` : ""; }
+            if (tu.name === "fetch_page") {
+              const raw = clean(inp.url, 500) || "";
+              try { address = new URL(raw).host; detail = address; } catch { detail = ""; address = ""; }
+            }
+            send({ type: "tool", text: label, tool: tu.name, detail, address });
+            toolsRan = true;
+            const out: any = await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"));
             results.push({ type: "tool_result", tool_use_id: tu.id, content: JSON.stringify(out).slice(0, 8000) });
-            send({ type: "tool_done", text: label });
+            send({ type: "tool_done", text: label, tool: tu.name, ok: !(out && typeof out === "object" && "error" in out && out.error) });
           }
           messages.push({ role: "assistant", content: blocks });
           messages.push({ role: "user", content: results });
@@ -3145,7 +3267,23 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           .where(eq(assistantConversations.id, convIdOut));
         send({ type: "done", text: finalText, conversationId: convIdOut });
       } catch (e: any) {
-        send({ type: "error", text: e?.error || "The agent hit a problem. Try again." });
+        // Same free-first brain fallback as chat, only before any tool ran.
+        if (!toolsRan && anthropicFallbackWorthy(e)) {
+          try {
+            send({ type: "step", text: "Main AI unavailable — switching to a free provider" });
+            const fb = await freeBrainFallback(user.id, hist, goal);
+            await db.insert(assistantMessages).values([
+              { conversationId: convIdOut, role: "user", content: goal },
+              { conversationId: convIdOut, role: "assistant", content: fb.reply.slice(0, 120000) },
+            ]);
+            await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
+            send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, fallback: true });
+          } catch (fe: any) {
+            send({ type: "error", text: `${e?.error || "The agent hit a problem."} Free fallback also failed: ${fe?.message || "no provider available"}` });
+          }
+        } else {
+          send({ type: "error", text: e?.error || "The agent hit a problem. Try again." });
+        }
       }
       controller.close();
     },

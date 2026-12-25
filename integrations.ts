@@ -29,7 +29,7 @@ export interface AiService {
 /** Every AI the app knows about. Add new ones here — the UI renders from this list. */
 export const AI_SERVICES: AiService[] = [
   { id: "openai", name: "OpenAI", description: "GPT chat, DALL-E images, Whisper transcription, TTS voices", tools: ["Chat", "Images", "Voiceover", "Transcription"], keyHint: "platform.openai.com → API keys", keyPrefix: "sk-", builtin: true, envVar: "OPENAI_APP_KEY", category: "Chat" },
-  { id: "anthropic", name: "Anthropic Claude", description: "Claude chat + agent that powers the AIU assistant", tools: ["Assistant chat", "Agent mode", "Highlight analysis"], keyHint: "console.anthropic.com → API keys", keyPrefix: "sk-ant-", builtin: true, envVar: "ANTHROPIC_API_KEY", category: "Chat" },
+  { id: "anthropic", name: "Anthropic Claude", description: "Claude chat + agent that powers the Javarez assistant", tools: ["Assistant chat", "Agent mode", "Highlight analysis"], keyHint: "console.anthropic.com → API keys", keyPrefix: "sk-ant-", builtin: true, envVar: "ANTHROPIC_API_KEY", category: "Chat" },
   { id: "leonardo", name: "Leonardo AI", description: "Image generation + background removal", tools: ["Image gen", "Background removal"], keyHint: "app.leonardo.ai → API access", builtin: true, envVar: "LEONARDO_API_KEY", category: "Image" },
   { id: "heygen", name: "HeyGen", description: "AI spokesperson / talking-head videos", tools: ["Spokesperson video"], keyHint: "app.heygen.ai → API", builtin: true, envVar: "HEYGEN_API_KEY", category: "Video" },
   { id: "elevenlabs", name: "ElevenLabs", description: "Ultra-realistic AI voiceover in 30+ voices", tools: ["Premium TTS"], keyHint: "elevenlabs.io → Profile → API keys", keyPrefix: "sk_", builtin: false, category: "Voice" },
@@ -472,6 +472,54 @@ export async function oaiCompatChat(serviceId: string, prompt: string, system?: 
 /** Friendly names of the chat providers the assistant can route to. */
 export function chatProviderIds(): string[] {
   return ["gemini", "grok", ...Object.keys(OAI_COMPAT)];
+}
+
+/**
+ * Best-effort placeholder detection. Render's "Generate" button produces
+ * random strings that look like keys; they cannot be detected reliably in
+ * general, but a key that misses its provider's known prefix (Groq gsk_,
+ * Grok xai-, DeepSeek sk-) or is implausibly short is certainly not real.
+ * Anything passing this check is still proven only by a live call —
+ * freeFirstChat treats a live auth/credit failure as "skip to next".
+ */
+export function isPlaceholderKey(serviceId: string, key: string | null | undefined): boolean {
+  const k = (key || "").trim();
+  if (!k || k.length < 16 || /\s/.test(k)) return true;
+  const svc = AI_SERVICES.find((x) => x.id === serviceId);
+  if (svc?.keyPrefix && !k.startsWith(svc.keyPrefix)) return true;
+  return false;
+}
+
+/**
+ * Free-first chat router (Jarvis-clone Phase 1): Gemini (free tier) ->
+ * Groq (free tier) -> DeepSeek (cheap) -> Grok. Providers with no key or
+ * an obvious placeholder key are skipped without a network call; a live
+ * failure (bad key, no credits, rate limit) moves to the next provider
+ * instead of killing the request. Returns the first real reply plus which
+ * provider produced it; if every provider fails, throws ONE plain summary
+ * naming each failure so the user knows exactly what to fix.
+ */
+export async function freeFirstChat(prompt: string, system?: string): Promise<{ reply: string; provider: string; failures: string[] }> {
+  const chain: Array<{ id: string; label: string; run: () => Promise<string> }> = [
+    { id: "gemini", label: "Gemini (free)", run: () => geminiChat(prompt, system) },
+    { id: "groq", label: "Groq (free)", run: () => oaiCompatChat("groq", prompt, system) },
+    { id: "deepseek", label: "DeepSeek", run: () => oaiCompatChat("deepseek", prompt, system) },
+    { id: "grok", label: "Grok", run: () => grokChat(prompt, system) },
+  ];
+  const failures: string[] = [];
+  for (const step of chain) {
+    const key = await getServiceKey(step.id).catch(() => null);
+    if (!key) { failures.push(`${step.label}: no API key connected`); continue; }
+    if (isPlaceholderKey(step.id, key)) { failures.push(`${step.label}: saved key looks like a placeholder, not a real key — paste the real key in AI Tools → Integrations`); continue; }
+    try {
+      const reply = (await step.run() || "").trim();
+      if (!reply) { failures.push(`${step.label}: returned an empty reply`); continue; }
+      return { reply, provider: step.id, failures };
+    } catch (e: any) {
+      failures.push(`${step.label}: ${String(e?.message || "request failed").slice(0, 200)}`);
+    }
+  }
+  throw new Error(`No AI provider could answer. ${failures.join(" | ")}. Add a free Gemini key (aistudio.google.com) or Groq key (console.groq.com) in AI Tools → Integrations and this works at $0.`);
 }
 
 /* ---------- Replicate: run any public model (images, video, audio, upscale) ---------- */
