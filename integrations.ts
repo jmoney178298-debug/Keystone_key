@@ -436,7 +436,7 @@ export async function grokChat(prompt: string, system?: string): Promise<string>
 
 const OAI_COMPAT: Record<string, { base: string; model: string; label: string }> = {
   deepseek: { base: "https://api.deepseek.com/v1", model: "deepseek-chat", label: "DeepSeek" },
-  groq: { base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", label: "Groq" },
+  groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", label: "Groq" },
 };
 
 /** Chat via any OpenAI-compatible provider. serviceId must be a key of OAI_COMPAT. */
