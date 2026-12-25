@@ -37,6 +37,13 @@ async function imageWithFallback(prompt: string, opts: { style?: string; size?: 
     if (typeof url === "string" && url) return url;
     failures.push("Replicate: returned no image");
   } catch (e: any) { failures.push(`Replicate: ${e?.message || "failed"}`); }
+  // Free last resort: Pollinations (no key, no credits).
+  try {
+    const freeUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 500))}?width=1024&height=1024&nologo=true`;
+    const fr = await fetch(freeUrl);
+    if (fr.ok && (fr.headers.get("content-type") || "").startsWith("image/")) return freeUrl;
+    failures.push(`Pollinations: ${fr.status}`);
+  } catch (e: any) { failures.push(`Pollinations: ${e?.message || "failed"}`); }
   throw new Error(`Image generation failed. ${failures.join(" | ")}`);
 }
 
