@@ -39,6 +39,8 @@ export const AI_SERVICES: AiService[] = [
   { id: "grok", name: "xAI Grok", description: "Grok chat with real-time X/Twitter knowledge", tools: ["Chat"], keyHint: "console.x.ai → API keys", keyPrefix: "xai-", builtin: false, category: "Chat" },
   { id: "deepseek", name: "DeepSeek", description: "Ultra-cheap, powerful chat — great for bulk reasoning", tools: ["Chat"], keyHint: "platform.deepseek.com → API keys", keyPrefix: "sk-", builtin: false, category: "Chat" },
   { id: "groq", name: "Groq", description: "Blazing-fast Llama, Qwen & Mixtral inference", tools: ["Chat"], keyHint: "console.groq.com → API keys", keyPrefix: "gsk_", builtin: false, category: "Chat" },
+  { id: "mistral", name: "Mistral AI", description: "Free-tier chat — part of the free-forever brain stack", tools: ["Chat"], keyHint: "console.mistral.ai → API keys (free Experiment plan)", builtin: false, category: "Chat" },
+  { id: "openrouter", name: "OpenRouter", description: "Free models router — part of the free-forever brain stack", tools: ["Chat"], keyHint: "openrouter.ai → Keys (free models, no card)", keyPrefix: "sk-or-", builtin: false, category: "Chat" },
   { id: "replicate", name: "Replicate", description: "Run thousands of AI models — Flux images, video, music, upscaling", tools: ["Images", "Video", "Audio", "Upscale"], keyHint: "replicate.com → Account → API tokens", keyPrefix: "r8_", builtin: false, category: "All-in-one" },
 ];
 
@@ -92,6 +94,8 @@ const ENV_MAP: Record<string, string[]> = {
   deepseek: ["DEEPSEEK_API_KEY"],
   groq: ["GROQ_API_KEY"],
   replicate: ["REPLICATE_API_TOKEN", "REPLICATE_API_KEY"],
+  mistral: ["MISTRAL_API_KEY"],
+  openrouter: ["OPENROUTER_API_KEY"],
 };
 
 /** Where a service's key comes from, if anywhere. */
@@ -437,6 +441,8 @@ export async function grokChat(prompt: string, system?: string): Promise<string>
 const OAI_COMPAT: Record<string, { base: string; model: string; label: string }> = {
   deepseek: { base: "https://api.deepseek.com/v1", model: "deepseek-chat", label: "DeepSeek" },
   groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", label: "Groq" },
+  mistral: { base: "https://api.mistral.ai/v1", model: "mistral-small-latest", label: "Mistral" },
+  openrouter: { base: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", label: "OpenRouter" },
 };
 
 /** Chat via any OpenAI-compatible provider. serviceId must be a key of OAI_COMPAT. */
@@ -501,8 +507,10 @@ export function isPlaceholderKey(serviceId: string, key: string | null | undefin
  */
 export async function freeFirstChat(prompt: string, system?: string): Promise<{ reply: string; provider: string; failures: string[] }> {
   const chain: Array<{ id: string; label: string; run: () => Promise<string> }> = [
-    { id: "gemini", label: "Gemini (free)", run: () => geminiChat(prompt, system) },
     { id: "groq", label: "Groq (free)", run: () => oaiCompatChat("groq", prompt, system) },
+    { id: "mistral", label: "Mistral (free)", run: () => oaiCompatChat("mistral", prompt, system) },
+    { id: "openrouter", label: "OpenRouter (free)", run: () => oaiCompatChat("openrouter", prompt, system) },
+    { id: "gemini", label: "Gemini (free)", run: () => geminiChat(prompt, system) },
     { id: "deepseek", label: "DeepSeek", run: () => oaiCompatChat("deepseek", prompt, system) },
     { id: "grok", label: "Grok", run: () => grokChat(prompt, system) },
   ];
