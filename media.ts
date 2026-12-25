@@ -22,15 +22,18 @@ export async function generateImage(prompt: string, opts: { style?: string; size
     comic: "comic book art style, bold outlines, dynamic",
   };
   const styleHint = opts.style && styles[opts.style] ? `, ${styles[opts.style]}` : "";
-  const size = ["1024x1024", "1792x1024", "1024x1792"].includes(opts.size || "") ? opts.size! : "1024x1024";
-  const quality = opts.quality === "hd" ? "hd" : "standard";
+  const sizeMap: Record<string, string> = { "1024x1024": "1024x1024", "1792x1024": "1536x1024", "1024x1792": "1024x1536" };
+  const size = sizeMap[opts.size || ""] || "1024x1024";
+  const quality = opts.quality === "hd" ? "high" : "medium";
   const r = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "dall-e-3", prompt: prompt + styleHint, n: 1, size, quality }),
+    body: JSON.stringify({ model: "gpt-image-1", prompt: prompt + styleHint, n: 1, size, quality }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message || `Image generation failed (${r.status}).`);
+  const b64 = j?.data?.[0]?.b64_json;
+  if (b64) return `data:image/png;base64,${b64}`;
   const url = j?.data?.[0]?.url;
   if (!url) throw new Error("Image generation returned no image.");
   return url;

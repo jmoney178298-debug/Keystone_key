@@ -534,9 +534,9 @@ export async function replicateRun(model: string, input: Record<string, any>): P
   if (!key) throw new Error("Replicate API token not configured. Add it in AI Tools → Integrations.");
   if (!/^[\w-]+\/[\w.-]+$/.test(model)) throw new Error("Model must look like 'owner/name', e.g. 'black-forest-labs/flux-schnell'.");
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "wait" };
-  let r = await fetch("https://api.replicate.com/v1/predictions", {
+  let r = await fetch(`https://api.replicate.com/v1/models/${model}/predictions`, {
     method: "POST", headers,
-    body: JSON.stringify({ model, input }),
+    body: JSON.stringify({ input }),
   });
   if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error(`Replicate error ${r.status}: ${t.slice(0, 200)}`); }
   let p: any = await r.json();

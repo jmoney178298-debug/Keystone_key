@@ -18,6 +18,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateImage, leonardoConfigured, openaiConfigured, removeBackground, textToSpeech } from "./media";
 
+/** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
+ * Flux Schnell (cheap/fast) when OpenAI has no credits or fails. */
+async function imageWithFallback(prompt: string, opts: { style?: string; size?: string; quality?: string } = {}): Promise<string> {
+  const failures: string[] = [];
+  if (openaiConfigured()) {
+    try { return await generateImage(prompt, opts); }
+    catch (e: any) { failures.push(`OpenAI: ${e?.message || "failed"}`); }
+  }
+  try {
+    const { replicateRun } = await import("./integrations");
+    const out: any = await replicateRun("black-forest-labs/flux-schnell", { prompt: opts.style ? `${prompt}, ${opts.style} style` : prompt });
+    const url = Array.isArray(out) ? out[0] : out;
+    if (typeof url === "string" && url) return url;
+    failures.push("Replicate: returned no image");
+  } catch (e: any) { failures.push(`Replicate: ${e?.message || "failed"}`); }
+  throw new Error(`Image generation failed. ${failures.join(" | ")}`);
+}
+
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const OWNER_EMAIL = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
 const APP_URL = process.env.APP_URL ?? "http://localhost:3000";
@@ -1431,14 +1449,13 @@ keystone.get("/api/studio/jobs", requireUser, async (c) => {
   return c.json({ jobs: rows.map((r) => ({ id: r.id, kind: r.kind, prompt: r.prompt, status: r.status, resultUrl: r.resultUrl, createdAt: r.createdAt })), quota: q.ok ? { used: q.used, limit: q.limit } : { used: q.used, limit: q.limit }, unlimited: c.get("isAdmin") });
 });
 keystone.post("/api/studio/image", requireUser, requireSub, async (c) => {
-  if (!openaiConfigured()) return c.json({ error: "Image generation is not connected yet." }, 503);
   const q = await studioQuota(c.get("user").id, c.get("isAdmin"));
   if (!q.ok) return c.json({ error: q.error }, 429);
   const body = await c.req.json().catch(() => ({}));
   const prompt = clean(body.prompt, 1000);
   if (!prompt) return c.json({ error: "Describe the image you want." }, 400);
   try {
-    const url = await generateImage(prompt, { style: body.style, size: body.size, quality: body.quality });
+    const url = await imageWithFallback(prompt, { style: body.style, size: body.size, quality: body.quality });
     const [job] = await db.insert(mediaJobs).values({ userId: c.get("user").id, kind: "image", prompt, status: "done", resultUrl: url }).returning();
     return c.json({ id: job.id, resultUrl: url });
   } catch (e: any) { return c.json({ error: e?.message || "Image generation failed." }, 500); }
@@ -2833,13 +2850,12 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
         return rows.map((r) => ({ jobId: r.id, title: r.title, format: r.format, status: r.status, videoUrl: r.videoUrl, createdAt: r.createdAt }));
       }
       case "generate_image": {
-        if (!openaiConfigured()) return { error: "Image generation is not connected yet." };
         const q = await studioQuota(userId, isAdmin);
         if (!q.ok) return { error: q.error };
         const prompt = clean(input?.prompt, 1000);
         if (!prompt) return { error: "Describe the image to create." };
         try {
-          const url = await generateImage(prompt, { style: input?.style, size: input?.size, quality: input?.quality });
+          const url = await imageWithFallback(prompt, { style: input?.style, size: input?.size, quality: input?.quality });
           await db.insert(mediaJobs).values({ userId, kind: "image", prompt, status: "done", resultUrl: url });
           return { imageUrl: url, prompt };
         } catch (e: any) { return { error: e?.message || "Image generation failed." }; }
