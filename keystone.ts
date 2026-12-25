@@ -3232,6 +3232,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         let done = false;
         let toolsRan = false;
         let finalText = "";
+        const mediaOut: string[] = [];
         for (let i = 0; i < 8 && !done; i++) {
           const data: any = await callAnthropic(messages);
           const blocks = data.content ?? [];
@@ -3267,6 +3268,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
             send({ type: "tool", text: label, tool: tu.name, detail, address });
             toolsRan = true;
             const out: any = await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"));
+            if (out && typeof out === "object") { if (out.imageUrl) mediaOut.push(`![Generated image](${out.imageUrl})`); if (out.audioUrl) mediaOut.push(`[▶ Listen to voiceover](${out.audioUrl.startsWith("http") ? out.audioUrl : APP_URL + out.audioUrl})`); }
             results.push({ type: "tool_result", tool_use_id: tu.id, content: JSON.stringify(out).slice(0, 8000) });
             send({ type: "tool_done", text: label, tool: tu.name, ok: !(out && typeof out === "object" && "error" in out && out.error) });
           }
@@ -3274,6 +3276,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           messages.push({ role: "user", content: results });
         }
         if (!done) finalText = "I ran out of steps. Ask me to continue and I'll pick up where I left off.";
+        for (const m of mediaOut) { const u = m.match(/\(([^)]+)\)/)?.[1] || ""; if (u && !finalText.includes(u)) finalText += `\n\n${m}`; }
         // Persist the turn (only on success).
         await db.insert(assistantMessages).values([
           { conversationId: convIdOut, role: "user", content: goal },
