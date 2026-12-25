@@ -3222,6 +3222,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
       };
 
+      let toolsRan = false;
       try {
         send(browserViewEvent());
         send({ type: "step", text: "Understanding your goal" });
@@ -3230,7 +3231,6 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           { role: "user", content: `Goal: ${goal}` },
         ];
         let done = false;
-        let toolsRan = false;
         let finalText = "";
         const mediaOut: string[] = [];
         for (let i = 0; i < 8 && !done; i++) {
