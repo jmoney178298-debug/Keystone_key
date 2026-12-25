@@ -3305,6 +3305,22 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         if (!toolsRan && anthropicFallbackWorthy(e)) {
           try {
             send({ type: "step", text: "Main AI unavailable — switching to a free provider" });
+            // Image asks must actually generate, even on the free-brain path.
+            if (/\b(generate|create|make|draw|design)\b[^.]*\b(image|picture|photo|artwork|logo|poster)\b/i.test(goal)) {
+              send({ type: "tool", text: "Creating image", tool: "generate_image", detail: "", address: "" });
+              const url = await imageWithFallback(goal.slice(0, 1000));
+              await db.insert(mediaJobs).values({ userId: user.id, kind: "image", prompt: goal.slice(0, 1000), status: "done", resultUrl: url });
+              const reply = `Here's your image:\n\n![Generated image](${url})`;
+              await db.insert(assistantMessages).values([
+                { conversationId: convIdOut, role: "user", content: goal },
+                { conversationId: convIdOut, role: "assistant", content: reply.slice(0, 120000) },
+              ]);
+              await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
+              send({ type: "tool_done", text: "Creating image", tool: "generate_image", ok: true });
+              send({ type: "done", text: reply, conversationId: convIdOut, fallback: true });
+              controller.close();
+              return;
+            }
             const fb = await freeBrainFallback(user.id, hist, goal);
             await db.insert(assistantMessages).values([
               { conversationId: convIdOut, role: "user", content: goal },
