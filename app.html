@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>AIU: Amp It Up</title>
+<html lang="en"><head><meta charset="utf-8"><title>Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="/pwa/manifest.json">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%2314191d'/%3E%3Cpath d='M10 33 L24 11 L38 33' stroke='%232dd4bf' stroke-width='6.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='36' r='3.2' fill='%232dd4bf'/%3E%3C/svg%3E"><meta name="theme-color" content="#0d1114">
 <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="AIU">
+<meta name="apple-mobile-web-app-title" content="Javarez">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* AIU — Deep Teal Minimal */
@@ -88,6 +88,33 @@ a{color:var(--volt2)}
 .conv:hover{color:var(--txt);background:rgba(255,255,255,.04)}
 .conv.on{color:var(--txt);background:rgba(45,212,191,.1)}
 .workcard{border-color:var(--volt)!important}
+/* ---------- Watch-it-work card: avatar at laptop + mini browser + steps ---------- */
+.watchcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;max-width:820px;width:100%}
+.watch-head{display:flex;gap:12px;align-items:center}
+.watch-head .avatar-laptop{flex:none}
+.watch-title{font-weight:700;color:var(--txt)}
+.watch-now{color:var(--stone);font-size:13px}
+.watch-status{margin-left:auto;flex:none}
+.watch-toggle{background:none;border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:6px 12px;font:600 13px 'Inter',sans-serif;cursor:pointer;flex:none}
+.watch-toggle:hover{border-color:var(--volt)}
+.minibrowser{margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0a0e11}
+.mb-chrome{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.mb-dot{width:10px;height:10px;border-radius:50%;border:1px solid var(--line);background:var(--panel);flex:none}
+.mb-addr{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font:13px 'JetBrains Mono',monospace;color:var(--stone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mb-view{min-height:180px;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--stone)}
+.mb-view iframe,.mb-view img{width:100%;height:320px;border:0;display:block;background:#fff}
+.mb-view img{object-fit:contain;background:#0a0e11}
+.watch-steps{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.watch-step{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--stone);line-height:1.45}
+.watch-step .ic{flex:none}
+.watch-step.cur{color:var(--txt)}
+.watch-done{margin-top:10px}
+.watch-done summary{cursor:pointer;color:var(--stone);font-size:13px}
+.explain-pill{border-style:solid}
+@keyframes typing{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.avatar-laptop .hand{animation:typing 1s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.avatar-laptop .hand{animation:none}}
+
 .worksteps{display:grid;gap:6px;margin-top:10px}
 .workstep{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--stone);line-height:1.45}
 .pluswrap{position:relative}
@@ -213,10 +240,29 @@ async function maybeRitual(){
     else{try{localStorage.removeItem('aiu_ritualDay')}catch(e){}}
   }catch(e){try{localStorage.removeItem('aiu_ritualDay')}catch(_){}}
 }
+
+/* ---------- Watch-it-work + Explain how this works ---------- */
+const AVATAR_LAPTOP_SVG=`<svg class="avatar-laptop" width="64" height="52" viewBox="0 0 64 52" role="img" aria-label="Your assistant working at a laptop"><circle cx="32" cy="13" r="8" fill="#2dd4bf"/><circle cx="29" cy="12" r="1.6" fill="#04211d"/><circle cx="35" cy="12" r="1.6" fill="#04211d"/><path d="M28.5 16.5 Q32 19 35.5 16.5" stroke="#04211d" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M18 34 Q20 23 32 23 Q44 23 46 34 Z" fill="#1b2126" stroke="#272e35"/><rect x="14" y="30" width="36" height="15" rx="2.5" fill="#14191d" stroke="#2dd4bf" stroke-width="1.6"/><rect x="17.5" y="33.5" width="29" height="8" rx="1.5" fill="#0d1114"/><path d="M20 37.5 L26 37.5 M20 40 L32 40" stroke="#7dd3fc" stroke-width="1.6" stroke-linecap="round"/><path d="M10 47 L54 47 L50 44.5 L14 44.5 Z" fill="#272e35"/><circle class="hand" cx="19" cy="43" r="3" fill="#2dd4bf"/><circle class="hand" cx="45" cy="43" r="3" fill="#2dd4bf"/></svg>`;
+function isExplainAsk(t){return /^explain how this works/i.test(String(t||'').trim())}
+function explainPill(i){
+  // Offered on the latest assistant reply only; not after an explanation itself,
+  // and not when the model already offered it via [[OPTIONS]].
+  if(i!==msgs.length-1)return '';
+  const m=msgs[i]; if(!m||m.role!=='assistant')return '';
+  const prev=[...msgs.slice(0,i)].reverse().find(x=>x.role==='user');
+  if(prev&&isExplainAsk(prev.content))return '';
+  if(parseOptions(m.content).some(o=>/explain how/i.test(o)))return '';
+  return `<div class="qopts"><button class="qopt explain-pill" onclick="sendChat('Explain how this works')">💡 Explain how this works</button></div>`;
+}
+function watchDoneHtml(m){
+  if(!m.workLog||!m.workLog.length)return '';
+  return `<details class="watch-done"><summary>✅ Done · ${m.workLog.length} step${m.workLog.length>1?'s':''} — tap to see how it went</summary><ol class="watch-steps">${m.workLog.map(s=>`<li class="watch-step"><span class="ic" aria-hidden="true">${s.ok===false?'✕':'✅'}</span><span>${esc(s.text)}</span></li>`).join('')}</ol></details>`;
+}
+
 function vChat(){
   return `<div class="fade" style="display:flex;flex-direction:column;min-height:calc(100vh - 60px)">
   <div class="chips">${CHIPS.map(c=>`<button class="chip" onclick="sendChat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('')}</div>
-  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${pills}</div>`}).join('')||welcomeHtml()}</div>
+  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
   <div id="artifact"></div>
   <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
   </div>`;
@@ -247,18 +293,41 @@ async function sendChat(prefill){
   document.getElementById('plusMenu').style.display='none';
   msgs.push({role:'user',content:text});
   const log=document.getElementById('chatlog');
-  log.insertAdjacentHTML('beforeend',`<div class="msg user">${esc(text).replace(/\n/g,'<br>')}</div><div class="msg ai workcard" id="workcard"><b>\u2699\uFE0F Working on it…</b><div class="worksteps" id="worksteps"></div></div>`);
+  log.insertAdjacentHTML('beforeend',`<div class="msg user">${esc(text).replace(/\n/g,'<br>')}</div>`+
+  `<div class="msg ai watchcard" id="workcard" role="status" aria-label="Watch your assistant work">`+
+  `<div class="watch-head">${AVATAR_LAPTOP_SVG}<div><div class="watch-title">Watch me work</div><div class="watch-now" id="watchNow" aria-live="polite">⏳ Starting…</div></div>`+
+  `<span class="pill watch-status" id="watchStatus">⏳ Working</span>`+
+  `<button class="watch-toggle" id="watchToggle" aria-expanded="true" aria-controls="watchBody" onclick="toggleWatch(this)">Hide</button></div>`+
+  `<div id="watchBody"><div class="minibrowser"><div class="mb-chrome" aria-hidden="true"><span class="mb-dot"></span><span class="mb-dot"></span><span class="mb-dot"></span><span class="mb-addr" id="mbAddr">about:waiting</span></div>`+
+  `<div class="mb-view" id="mbView"><div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div></div></div>`+
+  `<ol class="watch-steps" id="worksteps"></ol></div></div>`);
   log.scrollTop=log.scrollHeight;
   const sendBtn=document.getElementById('csend'); if(sendBtn)sendBtn.disabled=true;
   setPresenceStatus('Working…',true);
   agentRunning=true; agentAbort=new AbortController();
   const stepsEl=document.getElementById('worksteps');
+  const nowEl=document.getElementById('watchNow');
+  const workLog=[];
   let cur=null, stepCount=0;
-  const addStep=(txt,st)=>{
-    stepCount++;
-    const d=document.createElement('div');d.className='workstep';
-    d.innerHTML=`<span>${st=='done'?'\u2705':st=='work'?'\u23F3':'\u25AB\uFE0F'}</span><span>${esc(txt)}</span>`;
-    stepsEl.appendChild(d);log.scrollTop=log.scrollHeight;return d;
+  const setNow=(icon,txt)=>{if(nowEl)nowEl.textContent=icon+' '+txt};
+  const finishCur=(ok)=>{if(cur){cur.querySelector('.ic').textContent=ok===false?'✕':'✅';cur.classList.remove('cur');const w=workLog[workLog.length-1];if(w)w.ok=ok!==false}};
+  const addStep=(txt)=>{
+    stepCount++;workLog.push({text:String(txt||'Working'),ok:null});
+    const d=document.createElement('li');d.className='watch-step cur';
+    d.innerHTML=`<span class="ic" aria-hidden="true">⏳</span><span>${esc(txt)}</span>`;
+    stepsEl.appendChild(d);setNow('⏳',txt);log.scrollTop=log.scrollHeight;return d;
+  };
+  const setBrowser=(e)=>{
+    const addr=document.getElementById('mbAddr'),view=document.getElementById('mbView');
+    if(addr&&e.address)addr.textContent=String(e.address).slice(0,120);
+    if(!view)return;
+    // Phase 2 plug-in: server sends viewUrl (live-view iframe) or screenshotUrl.
+    const vu=typeof e.viewUrl=='string'&&/^https:\/\//.test(e.viewUrl)?e.viewUrl:'';
+    const su=typeof e.screenshotUrl=='string'&&/^https:\/\//.test(e.screenshotUrl)?e.screenshotUrl:'';
+    if(vu)view.innerHTML=`<iframe title="Live browser view" src="${esc(vu)}" sandbox="allow-scripts allow-same-origin"></iframe>`;
+    else if(su)view.innerHTML=`<img alt="Screenshot of the page your assistant is viewing" src="${esc(su)}">`;
+    else if(e.state=='starting')view.innerHTML='<div>⏳ <b>Browser session starting…</b><br>Opening the mini-browser.</div>';
+    else if(e.state=='waiting')view.innerHTML='<div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div>';
   };
   let finalText='', newConvId=null, errMsg='';
   try{
@@ -274,10 +343,11 @@ async function sendChat(prefill){
             if(!line.startsWith('data:'))continue;
             try{
               const e=JSON.parse(line.slice(5));
-              if(e.type=='step'){if(cur)cur.querySelector('span:first-child').textContent='\u2705';cur=addStep(e.text,'work')}
-              else if(e.type=='tool'){cur=addStep(e.text,'work')}
-              else if(e.type=='tool_done'){if(cur)cur.querySelector('span:first-child').textContent='\u2705'}
-              else if(e.type=='done'){if(cur)cur.querySelector('span:first-child').textContent='\u2705';finalText=String(e.text||'');if(e.conversationId)newConvId=e.conversationId}
+              if(e.type=='step'){finishCur(true);cur=addStep(e.text)}
+              else if(e.type=='tool'){finishCur(true);cur=addStep(e.detail?e.text+' — '+e.detail:e.text);if(e.address)setBrowser({address:e.address})}
+              else if(e.type=='tool_done'){finishCur(e.ok!==false)}
+              else if(e.type=='browser'){setBrowser(e)}
+              else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');if(e.conversationId)newConvId=e.conversationId}
               else if(e.type=='error'){errMsg=e.text||'The agent hit a problem.'}
             }catch{}
           }
@@ -299,9 +369,8 @@ async function sendChat(prefill){
     let reply=finalText||'Done.';
     const ma=reply.match(/```html-artifact\s*\n([\s\S]*?)```/);
     if(ma){artifact={name:text.slice(0,48)||'project',code:ma[1].trim()};reply=stripArtifact(reply)||'Done — your project is ready in the preview panel below.';}
-    // collapse the working card into a summary
-    if(wc)wc.innerHTML=`<span style="color:var(--stone);font-size:13px">\u2705 Done${stepCount?` · ${stepCount} step${stepCount>1?'s':''}`:''}</span>`;
-    msgs.push({role:'assistant',content:reply});
+    // The watch card collapses into an expandable step log on the reply.
+    msgs.push({role:'assistant',content:reply,workLog:workLog.filter(s=>s.ok!==null||workLog.length>1)});
     loadConvos();
     if(ASSISTANT_PERSONALITY.autoSpeak!==false)autoSpeakReply(reply);
   }
@@ -309,6 +378,7 @@ async function sendChat(prefill){
   const l2=document.getElementById('chatlog'); if(l2)l2.scrollTop=l2.scrollHeight;
   const lim=await api('/api/assistant/limits'); if(lim.ok){limits=lim.data;renderSide()}
 }
+function toggleWatch(btn){const b=document.getElementById('watchBody');if(!b)return;const open=b.style.display!='none';b.style.display=open?'none':'';btn.setAttribute('aria-expanded',String(!open));btn.textContent=open?'Show':'Hide'}
 let agentRunning=false, agentAbort=null;
 function stopAgent(){if(agentAbort){agentAbort.abort();agentAbort=null}agentRunning=false;setPresenceStatus('Ready',false);toast('You took over — agent stopped.')}
 function newChat(){chatId=null;msgs=[];artifact=null;saveChatState();view='chat';render()}
@@ -467,7 +537,7 @@ function affDash(A){const a=A.affiliate,s=A.stats;
   const ft=A.fastTrack&&!A.fastTrack.qualified
     ?`<div class="card" style="border:1px solid var(--lime)"><b>⚡ Fast track — 50% for life</b><p style="color:var(--stone)">Refer <b class="mono">${usd(A.fastTrack.targetCents)}</b> in your first 90 days — <b>${A.fastTrack.daysLeft} days</b> left, you're at <b class="mono">${usd(A.fastTrack.revenueCents)}</b>, <b>${A.fastTrack.spotsLeft} of 5</b> spots left — and you lock <b>50% for life</b>. Or climb the ladder to $50k referred: first 15 lock it in (<b>${A.ladderSpotsLeft} of 15</b> spots left).</p></div>`:'';
   const ideaCard=a.tier=='partner'
-    ?`<div class="card"><b>Pitch an idea</b><p style="color:var(--stone)">Partners get a direct line. Ideas you share become part of AIU — submitting one doesn't grant ownership or rights in the business.</p><div style="margin-top:10px"><input id="ideaTitle" placeholder="Idea title" maxlength="120" style="margin-bottom:8px"><textarea id="ideaBody" placeholder="Describe it..." maxlength="2000" style="min-height:80px"></textarea></div><div class="row" style="margin-top:10px"><button class="btn lime" onclick="sendIdea()">Send idea</button></div></div>`:'';
+    ?`<div class="card"><b>Pitch an idea</b><p style="color:var(--stone)">Partners get a direct line. Ideas you share become part of Javarez — submitting one doesn't grant ownership or rights in the business.</p><div style="margin-top:10px"><input id="ideaTitle" placeholder="Idea title" maxlength="120" style="margin-bottom:8px"><textarea id="ideaBody" placeholder="Describe it..." maxlength="2000" style="min-height:80px"></textarea></div><div class="row" style="margin-top:10px"><button class="btn lime" onclick="sendIdea()">Send idea</button></div></div>`:'';
   return `<div class="card"><b>Your referral link ${tierPill}</b>
   <div class="row" style="margin-top:10px"><input readonly value="${esc(a.link)}" onclick="this.select()" style="flex:1;min-width:200px"><button class="btn lime" onclick="cp('${esc(a.link)}')">Copy link</button></div>
   <p class="sub" style="margin:8px 0 0">Anyone who buys through your link is tracked for 60 days.</p></div>
@@ -477,7 +547,7 @@ function affDash(A){const a=A.affiliate,s=A.stats;
   ${ideaCard}
   ${a.tier=='partner'||a.elite?'':affPartnerCard()}
   ${A.recent.length?`<div class="card"><b>Recent referrals</b>${A.recent.map(r=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between"><span class="pill">${esc(r.kind)}</span><span class="mono">${usd(r.commissionCents)}</span><span class="pill">${esc(r.payoutStatus)}</span></div>`).join('')}</div>`:''}`}
-function affPartnerCard(){return `<div class="card" style="border:1px solid var(--lime)"><b>Become a Partner — $4,999/year</b><p style="color:var(--stone)">Partners earn <b>40% commission</b> from day one, get early access to new features, and a direct line to pitch ideas for the app. Ideas you share become part of AIU; all business rights stay with the owner.</p><div class="row" style="margin-top:10px"><button class="btn lime" onclick="buyPartner()">Become a partner</button></div></div>`}
+function affPartnerCard(){return `<div class="card" style="border:1px solid var(--lime)"><b>Become a Partner — $4,999/year</b><p style="color:var(--stone)">Partners earn <b>40% commission</b> from day one, get early access to new features, and a direct line to pitch ideas for the app. Ideas you share become part of Javarez; all business rights stay with the owner.</p><div class="row" style="margin-top:10px"><button class="btn lime" onclick="buyPartner()">Become a partner</button></div></div>`}
 async function buyPartner(){const r=await api('/api/billing/partner',{});if(r.ok&&r.data.url)location.href=r.data.url;else toast(r.data.error||'Partner checkout is not set up yet.')}
 async function sendIdea(){const t=document.getElementById('ideaTitle'),b=document.getElementById('ideaBody');const r=await api('/api/ideas',{title:t.value,body:b.value});if(r.ok){toast('Idea sent.');t.value='';b.value=''}else toast(r.data.error||'Could not send.')}
 
@@ -923,7 +993,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPro
 function showPwaBtn(){if(isStandalone())return;if(!deferredPrompt&&!isIos())return;const b=document.getElementById('pwaBtn');if(b)b.style.display=''}
 async function pwaInstall(){
   if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;const b=document.getElementById('pwaBtn');if(b)b.style.display='none'}
-  else if(isIos())alert('To install AIU: tap Share, then "Add to Home Screen".')
+  else if(isIos())alert('To install Javarez: tap Share, then "Add to Home Screen".')
 }
 if(isIos()&&!isStandalone())window.addEventListener('load',()=>setTimeout(showPwaBtn,1500));
 </script></body></html>
