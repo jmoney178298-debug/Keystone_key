@@ -3278,7 +3278,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         if (!done) finalText = "I ran out of steps. Ask me to continue and I'll pick up where I left off.";
         // Deterministic guard: brain sometimes says "Done" without calling
         // generate_image. If user asked for an image and none was produced, run it.
-        if (!mediaOut.length && /\b(generate|create|make|draw|design)\b[^.]*\b(image|picture|photo|artwork|logo|poster)\b/i.test(goal)) {
+        if (!mediaOut.length && /(generate|create|make|draw|design)[^.]{0,80}(image|picture|photo|artwork|logo|poster)/i.test(goal)) {
           send({ type: "tool", text: "Creating image", tool: "generate_image", detail: "", address: "" });
           try {
             const url = await imageWithFallback(goal.slice(0, 1000));
@@ -3306,7 +3306,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
           try {
             send({ type: "step", text: "Main AI unavailable — switching to a free provider" });
             // Image asks must actually generate, even on the free-brain path.
-            if (/\b(generate|create|make|draw|design)\b[^.]*\b(image|picture|photo|artwork|logo|poster)\b/i.test(goal)) {
+            if (/(generate|create|make|draw|design)[^.]{0,80}(image|picture|photo|artwork|logo|poster)/i.test(goal)) {
               send({ type: "tool", text: "Creating image", tool: "generate_image", detail: "", address: "" });
               const url = await imageWithFallback(goal.slice(0, 1000));
               await db.insert(mediaJobs).values({ userId: user.id, kind: "image", prompt: goal.slice(0, 1000), status: "done", resultUrl: url });
