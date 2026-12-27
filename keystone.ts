@@ -2558,7 +2558,7 @@ async function freeBrainFallback(userId: string, history: Array<{ role: string; 
     .map((m) => `${m.role === "assistant" ? aName : "User"}: ${String(m.content).slice(0, 1500)}`)
     .join("\n");
   let grounding = "";
-  if (/\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor)\b/i.test(latest)) {
+  if (/\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor|search|latest|news|score|weather|price|today|current)\b/i.test(latest)) {
     try {
       const { tavilySearch } = await import("./integrations");
       const r = await tavilySearch(latest);
