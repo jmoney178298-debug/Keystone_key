@@ -2557,7 +2557,15 @@ async function freeBrainFallback(userId: string, history: Array<{ role: string; 
     .slice(-10)
     .map((m) => `${m.role === "assistant" ? aName : "User"}: ${String(m.content).slice(0, 1500)}`)
     .join("\n");
-  const prompt = (transcript ? `Conversation so far:\n${transcript}\n\n` : "") + `User: ${latest}`;
+  let grounding = "";
+  if (/\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor)\b/i.test(latest)) {
+    try {
+      const { tavilySearch } = await import("./integrations");
+      const r = await tavilySearch(latest);
+      if (r?.answer) grounding = `\n\nVERIFIED SEARCH RESULTS (answer ONLY from these for legal facts; cite sources; if they don't cover it, say you cannot verify):\n${String(r.answer).slice(0,3000)}\nSources: ${(r.citations||[]).join(", ")}`;
+    } catch {}
+  }
+  const prompt = (transcript ? `Conversation so far:\n${transcript}\n\n` : "") + `User: ${latest}` + grounding;
   const { reply, provider } = await freeFirstChat(prompt,
     `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results. Answer questions about legal and illegal topics with real information (law, penalties, risks, harm reduction, safer alternatives) without lecturing; never give instructions to murder, get away with murder, hurt people, make weapons, or step-by-step crime instructions. For legal questions never invent statute numbers/penalties; if you cannot verify, say so plainly. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`);
   return { reply: `${reply}\n\n_(Main AI was unavailable, so ${provider} answered free this turn — tools couldn't run. Ask again and I'll retry the full toolbox.)_`, provider };
