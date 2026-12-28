@@ -2659,7 +2659,7 @@ const ASSISTANT_TOOLS: any[] = [
   { name: "remember_preference", description: "File a durable fact or preference about this user to your long-term memory: recurring requests ('every morning give me...'), standing preferences, their zodiac sign or birthday, business facts, goals, names, likes and dislikes. Call this whenever the user states something worth honoring in future conversations — then briefly confirm you filed it. Do NOT file one-off task details.", input_schema: { type: "object", properties: { note: { type: "string", description: "One concise note, e.g. 'Wants a Bible verse and horoscope in the daily ritual' or 'Zodiac sign: Scorpio' or 'Runs a roofing company in Denver'." } }, required: ["note"] } },
   { name: "set_daily_ritual", description: "Set up or change the user's daily greeting ritual — the personalized greeting (delivered in their tone) they get when they start a fresh chat each day. Modules: quote (inspirational quote), outlook (positive manifestation-style outlook), bible (Bible verse), horoscope (needs their zodiac sign), tarot (tarot card of the day). Call when the user asks for a morning/daily greeting, wants ritual pieces added or removed, gives their zodiac sign for it, or wants it turned off.", input_schema: { type: "object", properties: { enabled: { type: "boolean", description: "True to enable the ritual, false to turn it off." }, modules: { type: "array", items: { type: "string", enum: ["quote", "outlook", "bible", "horoscope", "tarot"] }, description: "The ritual pieces to include." }, sign: { type: "string", description: "The user's zodiac sign, if known (e.g. 'Scorpio')." } }, required: ["enabled", "modules"] } },
   { name: "update_profile", description: "Save structured profile details the user gives you — first/last name, street address, city, state, ZIP, date of birth (YYYY-MM-DD), sex (male/female/other) — into their profile, so you always address them correctly and can personalize things like their horoscope. Call whenever the user provides any of these in conversation. Only include the fields they actually gave you.", input_schema: { type: "object", properties: { firstName: { type: "string" }, lastName: { type: "string" }, address: { type: "string" }, city: { type: "string" }, state: { type: "string" }, zip: { type: "string" }, dob: { type: "string", description: "Date of birth as YYYY-MM-DD." }, sex: { type: "string", enum: ["male", "female", "other"] } } } },
-  { name: "ask_ai", description: "Ask another AI provider a question — use when the user wants another model's take, or to compare answers. Default provider \"auto\" is free-first: Gemini (free) → Groq (free) → DeepSeek → Grok, skipping providers with no/placeholder keys and falling through on credit or auth failures, so one dead provider never kills the answer. Name a specific provider only when the user asked for that model. The result names which provider actually answered.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["auto", "gemini", "grok", "deepseek", "groq"], description: "Which AI to ask (default auto = free-first router)" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["prompt"] } },
+  { name: "ask_ai", description: "Ask another AI provider a question — use when the user wants another model's take, or to compare answers. Default provider \"auto\" is free-first: Gemini (free) → Groq (free) → DeepSeek → Grok, skipping providers with no/placeholder keys and falling through on credit or auth failures, so one dead provider never kills the answer. Name a specific provider only when the user asked for that model. The result names which provider actually answered.", input_schema: { type: "object", properties: { provider: { type: "string", enum: ["auto", "gemini", "grok", "deepseek", "groq", "mistral", "openrouter", "openrouter-sol"], description: "Which AI to ask (default auto = free-first router)" }, prompt: { type: "string", description: "The question or prompt" }, system: { type: "string", description: "Optional system instruction" } }, required: ["prompt"] } },
   { name: "run_ai_model", description: "Run any public Replicate AI model — Flux/SDXL image generation, video models, upscaling, music, and thousands more. Model is 'owner/name', e.g. 'black-forest-labs/flux-schnell'. Input is the model's parameters object, e.g. {prompt: 'a sunset over Denver'} for image models. Returns the model's output (usually file URLs). The Replicate token must be connected in AI Tools → Integrations.", input_schema: { type: "object", properties: { model: { type: "string", description: "Model as 'owner/name'" }, input: { type: "object", description: "Model parameters, e.g. {prompt: 'a sunset over Denver'}" } }, required: ["model", "input"] } },
   { name: "web_search", description: "Search the live web for current information — prices, news, docs, how-tos, anything that needs up-to-date facts. Returns an AI summary with cited sources via Tavily — free, 1,000 searches/month (connect it in AI Tools → Integrations; Perplexity is the fallback when Tavily isn't set up). Use whenever the user asks about something current or outside the app. When the question is about something current — weather, news, prices, 'today', 'latest' — also pass time_range: 'day' for today, 'week' for this week, 'month' for recent. Leave it out for evergreen questions (docs, how-tos).", input_schema: { type: "object", properties: { query: { type: "string", description: "The search query" }, time_range: { type: "string", enum: ["day", "week", "month", "year"], description: "Only for current questions: restrict results to this window ('day' for today/weather, 'week' for this week's news, 'month' for recent). Omit for evergreen topics." } }, required: ["query"] } },
   { name: "fetch_page", description: "Read a public web page by URL and return its readable text. Use to read docs, product pages, articles, or any public page the user links to. Cannot read pages that need JavaScript rendering or a login.", input_schema: { type: "object", properties: { url: { type: "string", description: "The full http(s) URL to read" } }, required: ["url"] } },
@@ -3003,14 +3003,15 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
         const prompt = clean(input?.prompt, 4000);
         if (!prompt) return { error: "Provide a prompt to ask." };
         try {
-          const { geminiChat, grokChat, oaiCompatChat, chatProviderIds, freeFirstChat } = await import("./integrations");
+          const { geminiChat, grokChat, oaiCompatChat, chatProviderIds, freeFirstChat, openRouterSolChat } = await import("./integrations");
           const system = clean(input?.system, 1000) || undefined;
           if (provider === "auto") {
             const r = await freeFirstChat(prompt, system);
             return { provider: r.provider, requestedProvider: "auto", reply: r.reply, ...(r.failures.length ? { skipped: r.failures } : {}) };
           }
-          if (!chatProviderIds().includes(provider)) return { error: `Unknown provider. Choose one of: auto, ${chatProviderIds().join(", ")}.` };
-          const reply = provider === "gemini" ? await geminiChat(prompt, system)
+          if (provider !== "openrouter-sol" && !chatProviderIds().includes(provider)) return { error: `Unknown provider. Choose one of: auto, ${chatProviderIds().join(", ")}, openrouter-sol.` };
+          const reply = provider === "openrouter-sol" ? await openRouterSolChat(prompt, system)
+            : provider === "gemini" ? await geminiChat(prompt, system)
             : provider === "grok" ? await grokChat(prompt, system)
             : await oaiCompatChat(provider, prompt, system);
           return { provider, reply };
@@ -3369,13 +3370,13 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
     // their results and might claim work that did or didn't happen.
     if (!toolsRan && anthropicFallbackWorthy(e)) {
       try {
-        const fb = await freeBrainFallback(user.id, hist, userText);
+        const fb = await freeBrainFallback(user.id, hist, userText, { freeOnly: mode === "free" || !access.full, mode });
         await db.insert(assistantMessages).values([
           { conversationId: conv.id, role: "user", content: userText },
           { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
         ]);
         await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
-        return c.json({ reply: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: conv.id, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
+        return c.json({ reply: fb.reply + (mode === "deep" && fb.provider !== "openrouter-sol" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: conv.id, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
       } catch (fe: any) {
         console.error("free brain fallback failure", fe?.message || fe);
         return c.json({ error: `${e?.error || "The assistant could not be reached."} Free fallback also failed: ${fe?.message || "no provider available"}` }, e?.status ?? 502);
@@ -3671,14 +3672,14 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
               controller.close();
               return;
             }
-            const fb = await freeBrainFallback(user.id, hist, goal);
+            const fb = await freeBrainFallback(user.id, hist, goal, { freeOnly: mode === "free" || !access.full, mode });
             await db.insert(assistantMessages).values([
               { conversationId: convIdOut, role: "user", content: goal },
               { conversationId: convIdOut, role: "assistant", content: fb.reply.slice(0, 120000) },
             ]);
             await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
             for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-            send({ type: "done", text: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: convIdOut, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
+            send({ type: "done", text: fb.reply + (mode === "deep" && fb.provider !== "openrouter-sol" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: convIdOut, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
           } catch (fe: any) {
             send({ type: "error", text: `${e?.error || "The agent hit a problem."} Free fallback also failed: ${fe?.message || "no provider available"}` });
           }

@@ -159,7 +159,7 @@ export async function serviceStatuses(): Promise<Array<AiService & { connected: 
 /* ---------- owner provider controls: on/off + hard monthly cap ---------- */
 /** Estimated cost (cents) — honest estimate for caps/dashboard, not billing.
  * Free-tier providers cost 0; paid chat estimated per 1k chars in+out. */
-const COST_PER_1K_CENTS: Record<string, number> = { anthropic: 1.5, openai: 1, deepseek: 0.05, grok: 0.5, perplexity: 0.5, tavily: 0, groq: 0, mistral: 0, openrouter: 0, gemini: 0 };
+const COST_PER_1K_CENTS: Record<string, number> = { anthropic: 1.5, openai: 1, deepseek: 0.05, grok: 0.5, perplexity: 0.5, tavily: 0, groq: 0, mistral: 0, openrouter: 0, "openrouter-sol": 0.2, gemini: 0 };
 export function estimateCostCents(provider: string, inChars: number, outChars: number): number {
   return Math.round(((inChars + outChars) / 1000) * (COST_PER_1K_CENTS[provider] ?? 0));
 }
@@ -507,7 +507,7 @@ export async function oaiCompatChat(serviceId: string, prompt: string, system?: 
   try {
     r = await fetch(`${cfg.base}/chat/completions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(serviceId === "openrouter" ? { "HTTP-Referer": "https://javarez.com", "X-OpenRouter-Title": "Javarez" } : {}) },
       body: JSON.stringify({
         model: cfg.model,
         messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
@@ -525,6 +525,31 @@ export async function oaiCompatChat(serviceId: string, prompt: string, system?: 
   }
   const j: any = await r.json();
   return j.choices?.[0]?.message?.content ?? "";
+}
+
+export const OPENROUTER_FREE_MODEL = "meta-llama/llama-3.3-70b-instruct:free";
+/** Paid latest-alias ($2/$10 per 1M tokens at listing) — Deep mode only, never free chain. */
+export const OPENROUTER_SOL_MODEL = "~openai/gpt-sol-latest";
+export async function openRouterSolChat(prompt: string, system?: string): Promise<string> {
+  const key = await getServiceKey("openrouter");
+  if (!key) throw new Error("OpenRouter API key not configured. Add it in AI Tools → Integrations.");
+  let r: Response;
+  try {
+    r = await fetch("https://openrouter.ai/api/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://javarez.com", "X-OpenRouter-Title": "Javarez" },
+      body: JSON.stringify({ model: OPENROUTER_SOL_MODEL, input: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }] }),
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (e: any) { throw new Error(`OpenRouter request failed: ${e?.message || "network error"}`); }
+  const t = await r.text().catch(() => "");
+  let j: any = null; try { j = JSON.parse(t); } catch {}
+  if (!r.ok) throw chatProviderError("OpenRouter", r.status, String(j?.error?.message || t).slice(0, 200));
+  if (!j || !("output" in j)) throw new Error("OpenRouter returned an unexpected response (no output).");
+  if (j.status && j.status !== "completed") throw new Error(`OpenRouter response ${j.status}: ${String(j.error?.message || "not completed").slice(0, 200)}`);
+  const text = (j.output ?? []).filter((i: any) => i?.type === "message").flatMap((i: any) => i.content ?? []).filter((c: any) => c?.type === "output_text").map((c: any) => c.text || "").join("").trim();
+  if (!text) throw new Error(`OpenRouter returned an empty reply${j.id ? ` (response ${j.id})` : ""}.`);
+  return text;
 }
 
 /** Friendly names of the chat providers the assistant can route to. */
@@ -559,6 +584,7 @@ export function isPlaceholderKey(serviceId: string, key: string | null | undefin
  */
 export async function freeFirstChat(prompt: string, system?: string, opts?: { freeOnly?: boolean; userId?: string; mode?: string }): Promise<{ reply: string; provider: string; failures: string[] }> {
   const chain: Array<{ id: string; label: string; run: () => Promise<string> }> = [
+    ...(opts?.mode === "deep" && !opts?.freeOnly ? [{ id: "openrouter-sol", label: "OpenRouter GPT Sol Latest (paid)", run: () => openRouterSolChat(prompt, system) }] : []),
     { id: "groq", label: "Groq (free)", run: () => oaiCompatChat("groq", prompt, system) },
     { id: "mistral", label: "Mistral (free)", run: () => oaiCompatChat("mistral", prompt, system) },
     { id: "openrouter", label: "OpenRouter (free)", run: () => oaiCompatChat("openrouter", prompt, system) },
@@ -569,11 +595,11 @@ export async function freeFirstChat(prompt: string, system?: string, opts?: { fr
   const failures: string[] = [];
   const FREE_IDS = new Set(["groq", "mistral", "openrouter", "gemini"]);
   for (const step of chain.filter((s) => !opts?.freeOnly || FREE_IDS.has(s.id))) {
-    const gate = await providerGate(step.id);
+    const gate = await providerGate(step.id === "openrouter-sol" ? "openrouter" : step.id);
     if (!gate.ok) { failures.push(`${step.label}: ${gate.reason}`); continue; }
-    const key = await getServiceKey(step.id).catch(() => null);
+    const key = await getServiceKey(step.id === "openrouter-sol" ? "openrouter" : step.id).catch(() => null);
     if (!key) { failures.push(`${step.label}: no API key connected`); continue; }
-    if (isPlaceholderKey(step.id, key)) { failures.push(`${step.label}: saved key looks like a placeholder, not a real key — paste the real key in AI Tools → Integrations`); continue; }
+    if (isPlaceholderKey(step.id === "openrouter-sol" ? "openrouter" : step.id, key)) { failures.push(`${step.label}: saved key looks like a placeholder, not a real key — paste the real key in AI Tools → Integrations`); continue; }
     try {
       const reply = (await step.run() || "").trim();
       if (!reply) { failures.push(`${step.label}: returned an empty reply`); continue; }

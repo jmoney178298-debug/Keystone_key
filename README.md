@@ -54,3 +54,5 @@ Apple ~$99/yr, Google Play ~$25 once, 1–7 day review.
 App > Funnels: industry in, lead-capture page out; publish for
 /f/your-slug; opt-ins land in leads pool. Lead caps/day:
 basic 10, pro 50, proplus/lifetime 200.
+
+- OpenRouter: free Llama model in free chain; paid `~openai/gpt-sol-latest` (~$2/$10 per 1M tokens) runs only in Deep mode / explicit ask_ai, via existing OPENROUTER_API_KEY, capped by OpenRouter provider switch/cap in dashboard. Needs OpenRouter credits.
