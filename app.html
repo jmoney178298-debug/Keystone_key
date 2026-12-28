@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><title>Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="/pwa/manifest.json">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%2314191d'/%3E%3Cpath d='M10 33 L24 11 L38 33' stroke='%232dd4bf' stroke-width='6.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='36' r='3.2' fill='%232dd4bf'/%3E%3C/svg%3E"><meta name="theme-color" content="#0d1114">
+<link rel="icon" type="image/png" href="/pwa/icon-192.png"><meta name="theme-color" content="#0d1114">
 <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Javarez">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* AIU — Deep Teal Minimal */
+/* Javarez ⚡ Deep Teal Minimal */
 :root{--ink:#0d1114;--panel:#14191d;--panel2:#1b2126;--line:#272e35;--paper:#e9edf0;--white:#fff;
 --volt:#2dd4bf;--volt2:#7dd3fc;--lime:#2dd4bf;--blaze:#7dd3fc;--stone:#8b949e;--txt:#e9edf0;--danger:#FF6B6B;--amber:#fbbf24;
 --focus-ring:0 0 0 3px rgba(45,212,191,.15)}
@@ -169,7 +169,7 @@ function renderSide(){
     const on=(v=='home'&&view=='chat'&&!chatId)||(v=='chat'&&view=='chat'&&!!chatId)||view==v;
     return `<button class="nav ${on?'on':''}" onclick="${v=='home'?'goHome()':`setView('${v}')`}">${ic} ${l}</button>`;
   }).join('')+'</div>';
-  $('#side').innerHTML='<div class="logo" style="display:flex;align-items:center;gap:10px"><svg width="34" height="34" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#14191d" stroke="#272e35" stroke-width="1.5"/><path d="M10 33 L24 11 L38 33" stroke="#2dd4bf" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="36" r="3.2" fill="#2dd4bf"/></svg><span>AI<i>U</i></span></div>'+
+  $('#side').innerHTML='<div class="logo" style="display:flex;align-items:center;gap:10px"><img src="/pwa/logo.png" alt="Javarez lightning J logo" width="40" height="40" style="display:block;filter:drop-shadow(0 0 10px rgba(45,212,191,.45))"><span>JAVARE<i>Z</i></span></div>'+
     '<button class="newchat" onclick="newChat()">+ New chat</button>'+
     secHtml+
     '<div class="convolist">'+(cl.map(c=>`<div class="convrow" style="display:flex;gap:2px;align-items:center"><button class="conv ${c.id==chatId?'on':''}" style="flex:1;text-align:left" onclick="openConvo(${c.id})" title="${esc(c.title||'')}">${esc(c.title||'New chat')}</button><button class="btn ghost" style="padding:4px 7px" title="Rename chat" aria-label="Rename chat" onclick="renameConvo(${c.id})">✏️</button><button class="btn ghost" style="padding:4px 7px" title="Delete chat" aria-label="Delete chat" onclick="delConvoById(${c.id})">🗑️</button></div>`).join('')||'<div style="color:var(--stone);font-size:13px;padding:8px 12px">No chats yet.</div>')+'</div>'+

@@ -1804,7 +1804,7 @@ ${video}
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
 <div class="sticky"><span>${escHtml(d.headline).slice(0, 60)}</span><a href="#leadform">${escHtml(d.cta || "Get started")}</a></div>
-<footer>Powered by Javarez funnels</footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building.</footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1818,7 +1818,7 @@ function renderFunnelPage(d: {
     `<section class="w"><h2>${escHtml(s.h)}</h2><p>${escHtml(s.p)}</p></section>`).join("");
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(d.title)}</title><style>
 *{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,sans-serif;color:#e9edf0;background:#0d1114}
-.h{padding:11vh 5vw;background:#2dd4bf;color:#e9edf0}.h h1{font-size:clamp(36px,7vw,72px);line-height:1;margin:0 0 14px;letter-spacing:-.03em}.h p{font-size:20px;max-width:640px;margin:0 0 18px;opacity:.92}
+.h{padding:11vh 5vw;background:radial-gradient(700px 400px at 85% 0,rgba(45,212,191,.35),transparent),#0a0e11;color:#e9edf0}.h h1{font-size:clamp(36px,7vw,72px);line-height:1;margin:0 0 14px;letter-spacing:-.03em}.h p{font-size:20px;max-width:640px;margin:0 0 18px;opacity:.92}
 .b{display:inline-block;background:#2dd4bf;color:#0d1114;padding:13px 30px;border-radius:999px;text-decoration:none;font-weight:800;font-size:17px}
 .w{padding:6vh 5vw}.w h2{font-size:30px;margin:0 0 12px;letter-spacing:-.02em}.w p{max-width:680px;color:#8b949e}
 ul.ben{list-style:none;padding:0 5vw 2vh;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
@@ -1834,7 +1834,7 @@ footer{padding:22px 5vw;font-size:13px;color:#8b949e}
 <section id="leadform"><h2>${escHtml(d.formTitle || "Get your free quote")}</h2><p>Drop your details and we will be in touch fast.</p>
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
-<footer>Powered by Javarez funnels</footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building.</footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1925,10 +1925,10 @@ keystone.get("/blog", async (c) => {
   return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Blog — Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="SEO and marketing guides from Javarez.">
-<link rel="canonical" href="https://www.getaiu.online/blog">${adsenseScript}</head>
+<link rel="canonical" href="https://www.javarez.com/blog"><link rel="icon" type="image/png" href="/pwa/icon-192.png">${adsenseScript}</head>
 <body style="margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:900px;margin:0 auto;padding:48px 20px">
-<h1 style="font-size:32px;margin:0 0 8px">Blog</h1>
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img src="/pwa/logo.png" alt="Javarez" width="44" height="44"><span style="font:800 26px system-ui">JAVARE<span style="color:#2dd4bf">Z</span></span></div><h1 style="font-size:32px;margin:0 0 8px">⚡ Blog</h1>
 <p style="color:#8b949e;margin:0 0 28px">Guides on SEO, funnels and growing with AI.</p>
 ${adsenseSlot}
 <div style="display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${cards || "<p>No articles yet.</p>"}</div>
@@ -1944,18 +1944,18 @@ keystone.get("/blog/:slug", async (c) => {
   return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(p.title)} — Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${p.metaDescription ? `<meta name="description" content="${escHtml(p.metaDescription)}">` : ""}
-<link rel="canonical" href="https://www.getaiu.online/blog/${p.slug}">
+<link rel="canonical" href="https://www.javarez.com/blog/${p.slug}"><link rel="icon" type="image/png" href="/pwa/icon-192.png">
 ${ld}${adsenseScript}</head>
 <body style="margin:0;font:500 17px/1.7 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:720px;margin:0 auto;padding:48px 20px">
-<p><a href="/blog" style="color:#2dd4bf;text-decoration:none">← Blog</a></p>
+<p><a href="/blog" style="color:#2dd4bf;text-decoration:none;display:flex;align-items:center;gap:8px"><img src="/pwa/logo.png" alt="Javarez" width="34" height="34">← Javarez Blog</a></p>
 <h1 style="font-size:34px;line-height:1.25;margin:0 0 8px">${escHtml(p.title)}</h1>
 ${pub ? `<p style="color:#8b949e;font-size:14px;margin:0 0 24px">${pub}</p>` : ""}
 ${adsenseSlot}
 ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;border-radius:12px;margin:0 0 24px">` : ""}
 <article>${p.contentHtml || `<pre style="white-space:pre-wrap">${escHtml(p.contentMarkdown || "")}</pre>`}</article>
 <hr style="margin:40px 0;border:none;border-top:1px solid #272e35">
-<p><a href="/" style="color:#2dd4bf">Try Javarez — your all-in-one AI assistant</a></p>
+<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 10 messages today, $1.99 full trial</a></p>
 </div></body></html>`);
 });
 

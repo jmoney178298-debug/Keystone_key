@@ -34,6 +34,8 @@ const TRUSTED_ORIGINS = Array.from(new Set([
   APP_URL,
   "https://www.getaiu.online",
   "https://getaiu.online",
+  "https://www.javarez.com",
+  "https://javarez.com",
   "https://keystone-key.onrender.com",
 ]));
 
@@ -44,7 +46,7 @@ async function sendResetPasswordEmail(to: string, token: string) {
     console.warn("[auth] RESEND_API_KEY not set — password reset email not sent to", to);
     return;
   }
-  const from = process.env.NOTIFY_FROM || "AIU <notifications@getaiu.online>";
+  const from = process.env.NOTIFY_FROM || "Javarez <notifications@getaiu.online>";
   const resetUrl = `${APP_URL}/#reset?token=${encodeURIComponent(token)}`;
   let res: Response;
   try {
@@ -54,8 +56,8 @@ async function sendResetPasswordEmail(to: string, token: string) {
       body: JSON.stringify({
         from,
         to,
-        subject: "Reset your AIU password",
-        text: `You asked to reset your AIU password. Click the link below (valid for 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, ignore this email — your password stays the same.`,
+        subject: "Reset your Javarez password",
+        text: `You asked to reset your Javarez password. Click the link below (valid for 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, ignore this email — your password stays the same.`,
       }),
     });
   } catch (e: any) {

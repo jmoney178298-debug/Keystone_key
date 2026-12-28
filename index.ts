@@ -87,15 +87,15 @@ app.get("/founder.jpg", (c) => {
 });
 app.get("/sitemap.xml", async (c) => {
   // Dynamic sitemap: homepage + every synced blog post.
-  let urls = `  <url><loc>https://www.getaiu.online/</loc><lastmod>2026-12-08</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
-  urls += `  <url><loc>https://www.getaiu.online/blog</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
+  let urls = `  <url><loc>https://www.javarez.com/</loc><lastmod>2026-12-08</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
+  urls += `  <url><loc>https://www.javarez.com/blog</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
   try {
     const { db } = await import("./db");
     const { blgPosts } = await import("./schema");
     const posts = await db.select({ slug: blgPosts.slug, updatedAt: blgPosts.updatedAt }).from(blgPosts);
     for (const p of posts) {
       const lastmod = p.updatedAt ? new Date(p.updatedAt).toISOString().slice(0, 10) : "2026-12-08";
-      urls += `  <url><loc>https://www.getaiu.online/blog/${p.slug}</loc><lastmod>${lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
+      urls += `  <url><loc>https://www.javarez.com/blog/${p.slug}</loc><lastmod>${lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
     }
   } catch { /* sitemap still serves the homepage */ }
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}</urlset>`;
