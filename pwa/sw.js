@@ -1,5 +1,5 @@
 /* AIU service worker: offline shell + fresh content strategy. */
-const CACHE = "javarez-v3-lightning";
+const CACHE = "javarez-v4-shadow3j";
 const SHELL = ["/", "/app", "/pwa/manifest.json", "/pwa/logo.png", "/pwa/icon-192.png"];
 
 self.addEventListener("install", (e) => {
