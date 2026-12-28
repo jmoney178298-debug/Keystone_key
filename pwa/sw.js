@@ -1,5 +1,5 @@
 /* AIU service worker: offline shell + fresh content strategy. */
-const CACHE = "aiu-v1";
+const CACHE = "javarez-v2";
 const SHELL = ["/", "/app", "/pwa/manifest.json"];
 
 self.addEventListener("install", (e) => {
