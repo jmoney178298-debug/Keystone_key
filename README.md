@@ -1,12 +1,49 @@
-# AIU
-Flat layout (no folders) so it can be uploaded from a phone. See package.json for the start command (npm start).
-Public: index.html (landing/sign-in/account). Gated: app.html (served only at /app to the owner and active subscribers).
-Required Railway variables: APP_URL, OWNER_EMAIL, DATABASE_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO, STRIPE_PRICE_PROPLUS.
-Optional: STRIPE_PRICE_LIFETIME (one-time purchase price ID for lifetime access), ANTHROPIC_API_KEY (AI features), AI_MODEL.
+# Javarez (AIU) — owner README
 
-## Funnels (lead generation system)
-- App > Funnels tab: type an industry, AI builds a complete lead-capture landing page in one click.
-- Publish to get a public link (/f/your-slug). Run ads to it; every opt-in (name, email, phone, city, state + IP) lands in your leads pool.
-- Claim a lead to move it to the Pipeline — claimed leads leave the available pool automatically.
-- Daily lead-capture caps per tier: basic 10, pro 50, proplus/lifetime 200.
-- Buyers can subscribe monthly (basic/pro/proplus) or buy lifetime access outright via /app billing.
+Your personal AI assistant app. Live: www.getaiu.online (Render).
+One chat screen: type or speak, watch it work, get the result.
+Installable on phones (PWA — "Install app" / Add to Home Screen);
+already-opened chats stay readable offline.
+
+## What works today (Feature 1 + already built)
+- Chat: streamed replies, saved history, rename/delete chats,
+  voice input, copy and regenerate on replies.
+- Daily AI limit per plan, checked on the server BEFORE any AI
+  provider is called; remaining usage shows in sidebar + composer.
+- Already live: free-first model router with fallback, research
+  answers with sources, builder (funnels/pages/images/voice),
+  memory, affiliates, Stripe hosted checkout (card numbers never
+  touch this code). Flat layout so files upload from a phone.
+  Public: index.html. Gated: app.html at /app.
+
+## Plans / daily limits (change, then redeploy)
+`keystone.ts`: DAILY_LIMIT = { basic: 0, pro: 100, proplus: -1,
+lifetime: -1 } (-1 unlimited). Silver/basic has no AI today —
+raise `basic` for a free daily allowance. Prices live in Stripe;
+app reads price IDs from Render env (STRIPE_PRICE_*).
+
+## Providers & keys (owner only)
+Keys ONLY in Render → Environment (never code/browser/chat).
+Add/rotate there, save, redeploy, live-test one chat — "Connected"
+proves nothing. Free stack carries chat when paid credits end.
+Spend caps: set in each provider dashboard for now (in-app hard
+monthly cap is a later roadmap item).
+
+## Costs
+Render Starter always-on $7/month (free sleeps, ~22s cold start).
+AI: free tiers first; paid only when you top up.
+
+## Run / test
+`npm start` (env warnings print what's missing).
+Limit proof: `node tests/feature1-limit.test.mjs`.
+
+## Roadmap (owner approval each step)
+2 Look-it-up polish · 3 Router modes UI · 4 Builder flow ·
+5 Developer mode · 6 Memory page · 7 Free tier + usage ·
+8 Owner dashboard. Stores later: PWA first, then wrap;
+Apple ~$99/yr, Google Play ~$25 once, 1–7 day review.
+
+## Funnels
+App > Funnels: industry in, lead-capture page out; publish for
+/f/your-slug; opt-ins land in leads pool. Lead caps/day:
+basic 10, pro 50, proplus/lifetime 200.

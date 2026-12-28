@@ -3125,6 +3125,20 @@ keystone.get("/api/assistant/conversations/:id", requireUser, async (c) => {
   return c.json({ id: conv.id, title: conv.title, messages: msgs });
 });
 
+/** Rename a conversation (Feature 1: history rename). */
+keystone.patch("/api/assistant/conversations/:id", requireUser, async (c) => {
+  const user = c.get("user");
+  const id = Number(c.req.param("id")) || 0;
+  const body = await c.req.json().catch(() => ({}));
+  const title = clean(body.title, 80) || "";
+  if (!title) return c.json({ error: "Give the chat a name first." }, 400);
+  const [conv] = await db.select({ id: assistantConversations.id }).from(assistantConversations)
+    .where(and(eq(assistantConversations.userId, user.id), eq(assistantConversations.id, id)));
+  if (!conv) return c.json({ error: "Conversation not found." }, 404);
+  await db.update(assistantConversations).set({ title }).where(eq(assistantConversations.id, id));
+  return c.json({ ok: true, id, title });
+});
+
 /** Delete a conversation and its messages. */
 keystone.delete("/api/assistant/conversations/:id", requireUser, async (c) => {
   const user = c.get("user");
@@ -3328,6 +3342,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         ]);
         await db.update(assistantConversations).set({ updatedAt: new Date() })
           .where(eq(assistantConversations.id, convIdOut));
+        for (const part of finalText.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
         send({ type: "done", text: finalText, conversationId: convIdOut });
       } catch (e: any) {
         // Same free-first brain fallback as chat, only before any tool ran.
@@ -3346,6 +3361,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
               ]);
               await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
               send({ type: "tool_done", text: "Creating image", tool: "generate_image", ok: true });
+              for (const part of reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
               send({ type: "done", text: reply, conversationId: convIdOut, fallback: true });
               controller.close();
               return;
@@ -3356,6 +3372,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
               { conversationId: convIdOut, role: "assistant", content: fb.reply.slice(0, 120000) },
             ]);
             await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
+            for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
             send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, fallback: true });
           } catch (fe: any) {
             send({ type: "error", text: `${e?.error || "The agent hit a problem."} Free fallback also failed: ${fe?.message || "no provider available"}` });

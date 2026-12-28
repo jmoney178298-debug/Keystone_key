@@ -170,7 +170,7 @@ function renderSide(){
   $('#side').innerHTML='<div class="logo" style="display:flex;align-items:center;gap:10px"><svg width="34" height="34" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#14191d" stroke="#272e35" stroke-width="1.5"/><path d="M10 33 L24 11 L38 33" stroke="#2dd4bf" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="36" r="3.2" fill="#2dd4bf"/></svg><span>AI<i>U</i></span></div>'+
     '<button class="newchat" onclick="newChat()">+ New chat</button>'+
     secHtml+
-    '<div class="convolist">'+(cl.map(c=>`<button class="conv ${c.id==chatId?'on':''}" onclick="openConvo(${c.id})" title="${esc(c.title||'')}">${esc(c.title||'New chat')}</button>`).join('')||'<div style="color:var(--stone);font-size:13px;padding:8px 12px">No chats yet.</div>')+'</div>'+
+    '<div class="convolist">'+(cl.map(c=>`<div class="convrow" style="display:flex;gap:2px;align-items:center"><button class="conv ${c.id==chatId?'on':''}" style="flex:1;text-align:left" onclick="openConvo(${c.id})" title="${esc(c.title||'')}">${esc(c.title||'New chat')}</button><button class="btn ghost" style="padding:4px 7px" title="Rename chat" aria-label="Rename chat" onclick="renameConvo(${c.id})">✏️</button><button class="btn ghost" style="padding:4px 7px" title="Delete chat" aria-label="Delete chat" onclick="delConvoById(${c.id})">🗑️</button></div>`).join('')||'<div style="color:var(--stone);font-size:13px;padding:8px 12px">No chats yet.</div>')+'</div>'+
     `<div class="foot"><span class="pill">${limits.limit<0?'AI: unlimited':`AI: ${limits.used}/${limits.limit} today`}</span><button class="nav" id="pwaBtn" style="display:none;border:1px solid var(--lime);color:var(--lime)" onclick="pwaInstall()">Install app</button><button class="nav" onclick="openSettings()">\u2699\uFE0F Assistant setup</button><button class="nav" onclick="setView('bill')">Billing</button>${isAdmin?`<button class="nav" onclick="setView('admin')">Admin</button>`:''}<button class="nav" onclick="out()">Sign out</button></div>`;
   showPwaBtn();
 }
@@ -263,9 +263,10 @@ function watchDoneHtml(m){
 function vChat(){
   return `<div class="fade" style="display:flex;flex-direction:column;min-height:calc(100vh - 60px)">
   <div class="chips">${CHIPS.map(c=>`<button class="chip" onclick="sendChat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('')}</div>
-  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
+  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'?`<div class="msgactions" style="margin-top:6px;display:flex;gap:6px"><button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="cp(msgs[${i}].content)">📋 Copy</button>${i==msgs.length-1?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="regenLast()">↻ Regenerate</button>`:''}</div>`:''}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
   <div id="artifact"></div>
-  <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
+  <div class="sub" id="usageLine" style="padding:4px 2px" aria-live="polite">${limits.limit<0?'AI: unlimited today':limits.limit==0?'AI not included on Silver — upgrade to Gold':`AI: ${Math.max(0,limits.limit-limits.used)} of ${limits.limit} left today`}</div>
+  <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn ghost" id="micBtn" onclick="voiceInput()" title="Voice input — speak your message" aria-label="Voice input" style="border-radius:14px;padding:10px 13px;flex:none">🎤</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
   </div>`;
 }
 function togglePlus(e){e.stopPropagation();const m=document.getElementById('plusMenu');const open=m.style.display!='none';document.querySelectorAll('.plusmenu').forEach(x=>x.style.display='none');m.style.display=open?'none':'grid';if(!open)setTimeout(()=>document.addEventListener('click',function c(){m.style.display='none';document.removeEventListener('click',c)}),10)}
@@ -301,7 +302,7 @@ async function sendChat(prefill){
   `<button class="watch-toggle" id="watchToggle" aria-expanded="true" aria-controls="watchBody" onclick="toggleWatch(this)">Hide</button></div>`+
   `<div id="watchBody"><div class="minibrowser"><div class="mb-chrome" aria-hidden="true"><span class="mb-dot"></span><span class="mb-dot"></span><span class="mb-dot"></span><span class="mb-addr" id="mbAddr">about:waiting</span></div>`+
   `<div class="mb-view" id="mbView"><div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div></div></div>`+
-  `<ol class="watch-steps" id="worksteps"></ol></div></div>`);
+  `<ol class="watch-steps" id="worksteps"></ol><div id="liveReply" aria-live="polite" style="margin-top:8px"></div></div></div>`);
   log.scrollTop=log.scrollHeight;
   const sendBtn=document.getElementById('csend'); if(sendBtn)sendBtn.disabled=true;
   setPresenceStatus('Working…',true);
@@ -330,7 +331,7 @@ async function sendChat(prefill){
     else if(e.state=='starting')view.innerHTML='<div>⏳ <b>Browser session starting…</b><br>Opening the mini-browser.</div>';
     else if(e.state=='waiting')view.innerHTML='<div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div>';
   };
-  let finalText='', newConvId=null, errMsg='';
+  let finalText='', newConvId=null, errMsg='', streamed='';
   try{
     const r=await fetch('/api/assistant/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal:text,conversationId:chatId}),signal:agentAbort.signal});
     if(r.status===429){const j=await r.json().catch(()=>({}));errMsg=j.error||'Daily AI limit reached.';showUpgrade(j);}
@@ -348,6 +349,7 @@ async function sendChat(prefill){
               else if(e.type=='tool'){finishCur(true);cur=addStep(e.detail?e.text+' — '+e.detail:e.text);if(e.address)setBrowser({address:e.address})}
               else if(e.type=='tool_done'){finishCur(e.ok!==false)}
               else if(e.type=='browser'){setBrowser(e)}
+              else if(e.type=='delta'){streamed+=e.text||'';const lv=document.getElementById('liveReply');if(lv){lv.innerHTML=fmtBody(stripOptions(streamed));log.scrollTop=log.scrollHeight}}
               else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');if(e.conversationId)newConvId=e.conversationId}
               else if(e.type=='error'){errMsg=e.text||'The agent hit a problem.'}
             }catch{}
@@ -390,8 +392,10 @@ async function loadConvos(){
 }
 async function openConvo(id){
   if(!id)return;view='chat';
-  const r=await api('/api/assistant/conversations/'+id);
+  let r;try{r=await api('/api/assistant/conversations/'+id)}catch(e){r={ok:false,data:{}}}
+  if(!r.ok){try{const cached=JSON.parse(localStorage.getItem('aiu_convo_'+id)||'null');if(cached){r={ok:true,data:cached};toast('Offline — showing your last opened copy.')}}catch(e){}}
   if(!r.ok){toast('Could not open that conversation');loadConvos();return}
+  try{localStorage.setItem('aiu_convo_'+id,JSON.stringify(r.data))}catch(e){}
   chatId=r.data.id; artifact=null; saveChatState();
   msgs=(r.data.messages||[]).map(m=>({role:m.role,content:m.content}));
   for(let i=msgs.length-1;i>=0;i--){
@@ -402,6 +406,11 @@ async function openConvo(id){
   }
   render();
 }
+async function renameConvo(id){const c=(convos||[]).find(x=>x.id==id);const t=prompt('Rename this chat:',c?c.title||'':'');if(!t||!t.trim())return;const r=await api('/api/assistant/conversations/'+id,{title:t.trim().slice(0,80)},'PATCH');if(r.ok){toast('Chat renamed');loadConvos()}else toast(r.data.error||'Rename failed')}
+async function delConvoById(id){if(!confirm('Delete this conversation?'))return;await fetch('/api/assistant/conversations/'+id,{method:'DELETE'});try{localStorage.removeItem('aiu_convo_'+id)}catch(e){}if(chatId==id){chatId=null;msgs=[];artifact=null;saveChatState()}loadConvos();render()}
+function regenLast(){if(agentRunning)return;const u=[...msgs].reverse().find(m=>m.role=='user');if(!u){toast('Nothing to regenerate yet');return}sendChat(u.content)}
+let recog=null;
+function voiceInput(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const btn=document.getElementById('micBtn');if(!SR){toast('Voice input is not supported in this browser — try Chrome or Safari.');return}if(recog){recog.stop();return}recog=new SR();recog.lang=navigator.language||'en-US';recog.interimResults=true;let base=(document.getElementById('cin')||{}).value||'';if(btn)btn.textContent='🔴';recog.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;const inp=document.getElementById('cin');if(inp)inp.value=(base?base+' ':'')+t};recog.onend=()=>{recog=null;if(btn)btn.textContent='🎤';const inp=document.getElementById('cin');if(inp)inp.focus()};recog.onerror=()=>{recog=null;if(btn)btn.textContent='🎤';toast('Voice input stopped — check microphone permission.')};recog.start();toast('Listening… tap 🎤 again to stop.')}
 async function delConvo(){
   if(!chatId||!confirm('Delete this conversation?'))return;
   await fetch('/api/assistant/conversations/'+chatId,{method:'DELETE'});
