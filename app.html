@@ -169,7 +169,7 @@ function renderSide(){
     const on=(v=='home'&&view=='chat'&&!chatId)||(v=='chat'&&view=='chat'&&!!chatId)||view==v;
     return `<button class="nav ${on?'on':''}" onclick="${v=='home'?'goHome()':`setView('${v}')`}">${ic} ${l}</button>`;
   }).join('')+'</div>';
-  $('#side').innerHTML='<div class="logo" style="display:flex;align-items:center;gap:10px"><img src="/pwa/logo.png" alt="Javarez lightning J logo" width="40" height="40" style="display:block;filter:drop-shadow(0 0 10px rgba(45,212,191,.45))"><span>JAVARE<i>Z</i></span></div>'+
+  $('#side').innerHTML='<div class="logo" style="display:flex;align-items:center;gap:10px"><img src="/pwa/logo.png" alt="Javarez crowned J logo with shadow 3" width="40" height="40" style="display:block;filter:drop-shadow(0 0 10px rgba(45,212,191,.45))"><span>JAVARE<i>Z</i></span></div>'+
     '<button class="newchat" onclick="newChat()">+ New chat</button>'+
     secHtml+
     '<div class="convolist">'+(cl.map(c=>`<div class="convrow" style="display:flex;gap:2px;align-items:center"><button class="conv ${c.id==chatId?'on':''}" style="flex:1;text-align:left" onclick="openConvo(${c.id})" title="${esc(c.title||'')}">${esc(c.title||'New chat')}</button><button class="btn ghost" style="padding:4px 7px" title="Rename chat" aria-label="Rename chat" onclick="renameConvo(${c.id})">✏️</button><button class="btn ghost" style="padding:4px 7px" title="Delete chat" aria-label="Delete chat" onclick="delConvoById(${c.id})">🗑️</button></div>`).join('')||'<div style="color:var(--stone);font-size:13px;padding:8px 12px">No chats yet.</div>')+'</div>'+
