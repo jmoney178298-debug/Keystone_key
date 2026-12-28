@@ -263,9 +263,10 @@ function watchDoneHtml(m){
 function vChat(){
   return `<div class="fade" style="display:flex;flex-direction:column;min-height:calc(100vh - 60px)">
   <div class="chips">${CHIPS.map(c=>`<button class="chip" onclick="sendChat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('')}</div>
-  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'?`<div class="msgactions" style="margin-top:6px;display:flex;gap:6px"><button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="cp(msgs[${i}].content)">📋 Copy</button>${i==msgs.length-1?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="regenLast()">↻ Regenerate</button>`:''}</div>`:''}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
+  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'&&m.mode?`<div class="sub" style="margin-top:6px">${esc(MODE_LABELS[m.mode]||m.mode)}${m.provider?' · '+esc(m.provider):''}</div>`:''}${m.role=='assistant'?`<div class="msgactions" style="margin-top:6px;display:flex;gap:6px"><button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="cp(msgs[${i}].content)">📋 Copy</button>${i==msgs.length-1?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="regenLast()">↻ Regenerate</button>`:''}</div>`:''}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
   <div id="artifact"></div>
-  <div class="sub" id="usageLine" style="padding:4px 2px" aria-live="polite">${limits.limit<0?'AI: unlimited today':limits.limit==0?'AI not included on Silver — upgrade to Gold':`AI: ${Math.max(0,limits.limit-limits.used)} of ${limits.limit} left today`}</div>
+  <div class="sub" id="usageLine" style="padding:4px 2px" aria-live="polite">${limits.limit<0?'AI: unlimited today':limits.plan=='free'?'Free: '+Math.max(0,limits.limit-limits.used)+' of '+limits.limit+' messages left today — $1.99 trial unlocks full Javarez':`AI: ${Math.max(0,limits.limit-limits.used)} of ${limits.limit} left today`}</div>
+  <div class="row" style="gap:6px;padding:2px 0;flex-wrap:wrap" role="group" aria-label="Router mode">${[['auto','Auto'],['fast','Fast'],['deep','Deep thinking'],['research','Web research'],['builder','Builder'],['free','Free']].map(([v,l])=>`<button class="chip" aria-pressed="${routerMode==v}" style="${routerMode==v?'border-color:var(--teal,#2dd4bf);color:var(--teal,#2dd4bf)':''}" onclick="routerMode='${v}';render()">${l}</button>`).join('')}</div>
   <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn ghost" id="micBtn" onclick="voiceInput()" title="Voice input — speak your message" aria-label="Voice input" style="border-radius:14px;padding:10px 13px;flex:none">🎤</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
   </div>`;
 }
@@ -273,7 +274,7 @@ function togglePlus(e){e.stopPropagation();const m=document.getElementById('plus
 function quickAct(prompt){document.getElementById('plusMenu').style.display='none';sendChat(prompt)}
 
 /* ---------- Agent mode: watch the AI work step by step ---------- */
-let artifactTab='preview';
+let artifactTab='preview'; let routerMode='auto'; const MODE_LABELS={auto:'Auto',fast:'Fast',deep:'Deep thinking',research:'Web research',builder:'Builder',free:'Free'};
 function renderArtifact(){
   const el=$('#artifact'); if(!el) return;
   if(!artifact){el.innerHTML='';return}
@@ -331,10 +332,10 @@ async function sendChat(prefill){
     else if(e.state=='starting')view.innerHTML='<div>⏳ <b>Browser session starting…</b><br>Opening the mini-browser.</div>';
     else if(e.state=='waiting')view.innerHTML='<div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div>';
   };
-  let finalText='', newConvId=null, errMsg='', streamed='';
+  let finalText='', newConvId=null, errMsg='', streamed='', doneMode='', doneProvider='';
   try{
-    const r=await fetch('/api/assistant/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal:text,conversationId:chatId}),signal:agentAbort.signal});
-    if(r.status===429){const j=await r.json().catch(()=>({}));errMsg=j.error||'Daily AI limit reached.';showUpgrade(j);}
+    const r=await fetch('/api/assistant/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal:text,conversationId:chatId,mode:routerMode}),signal:agentAbort.signal});
+    if(r.status===429||r.status===402){const j=await r.json().catch(()=>({}));errMsg=j.error||'Daily AI limit reached.';showUpgrade(j);}
     else if(!r.ok){errMsg='Something went wrong. Try again.'}
     else{
       const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
@@ -350,7 +351,7 @@ async function sendChat(prefill){
               else if(e.type=='tool_done'){finishCur(e.ok!==false)}
               else if(e.type=='browser'){setBrowser(e)}
               else if(e.type=='delta'){streamed+=e.text||'';const lv=document.getElementById('liveReply');if(lv){lv.innerHTML=fmtBody(stripOptions(streamed));log.scrollTop=log.scrollHeight}}
-              else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');if(e.conversationId)newConvId=e.conversationId}
+              else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');doneMode=e.mode||'';doneProvider=e.provider||'';if(e.conversationId)newConvId=e.conversationId}
               else if(e.type=='error'){errMsg=e.text||'The agent hit a problem.'}
             }catch{}
           }
@@ -373,7 +374,7 @@ async function sendChat(prefill){
     const ma=reply.match(/```html-artifact\s*\n([\s\S]*?)```/);
     if(ma){artifact={name:text.slice(0,48)||'project',code:ma[1].trim()};reply=stripArtifact(reply)||'Done — your project is ready in the preview panel below.';}
     // The watch card collapses into an expandable step log on the reply.
-    msgs.push({role:'assistant',content:reply,workLog:workLog.filter(s=>s.ok!==null||workLog.length>1)});
+    msgs.push({role:'assistant',content:reply,mode:doneMode,provider:doneProvider,workLog:workLog.filter(s=>s.ok!==null||workLog.length>1)});
     loadConvos();
     if(ASSISTANT_PERSONALITY.autoSpeak!==false)autoSpeakReply(reply);
   }

@@ -92,6 +92,22 @@ const requireSub: MiddlewareHandler<Env> = async (c, next) => {
   await next();
 };
 
+/** Access tier: trial/paid/partner/lifetime/owner = full per plan; unpaid = free (10/day chat+research). */
+async function accessTier(userId: string, isAdmin: boolean): Promise<{ tier: string; plan: string; full: boolean }> {
+  if (isAdmin) return { tier: "owner", plan: "lifetime", full: true };
+  const [part] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, userId));
+  if (part) return { tier: "partner", plan: "proplus", full: true };
+  const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, userId));
+  if (life) return { tier: "lifetime", plan: "lifetime", full: true };
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
+  const trialExpired = s?.status === "trialing" && s.currentPeriodEnd && s.currentPeriodEnd.getTime() < Date.now();
+  if (s && ["active", "trialing"].includes(s.status) && !trialExpired)
+    return { tier: s.status, plan: s.plan ?? "basic", full: true };
+  return { tier: "free", plan: "free", full: false };
+}
+const ROUTER_MODES = ["auto", "fast", "deep", "research", "builder", "free"];
+const normMode = (m: any) => ROUTER_MODES.includes(String(m || "").toLowerCase()) ? String(m).toLowerCase() : "auto";
+
 /* ---------------- billing ---------------- */
 
 async function customerFor(user: { id: string; email: string }) {
@@ -2290,7 +2306,7 @@ keystone.route("/api/admin", admin);
 
 /* ---------------- AI: all-in-one assistant + funnel generation (subscribers) ---------------- */
 
-const DAILY_LIMIT: Record<string, number> = { basic: 0, pro: 100, proplus: -1, lifetime: -1 };
+const DAILY_LIMIT: Record<string, number> = { free: 10, basic: 50, pro: 100, proplus: -1, lifetime: -1 };
 const AI_MODEL = process.env.AI_MODEL ?? "claude-sonnet-5-5";
 /** Optional fallback model (Render env AI_MODEL_FALLBACK) tried once when
  * the primary model 404s (retired/unknown ID) or 529s (overloaded). */
@@ -2351,9 +2367,7 @@ const NO_HYPE = "Do not promise rankings, guaranteed results, lower ad costs, or
 /** Charge one AI request against the user's daily quota. Admin is unlimited. */
 async function aiQuota(userId: string, isAdmin: boolean): Promise<{ ok: boolean; error?: string }> {
   if (isAdmin) return { ok: true };
-  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
-  const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, userId));
-  const plan = life ? "lifetime" : s?.plan ?? "basic";
+  const plan = (await accessTier(userId, isAdmin)).plan;
   const limit = DAILY_LIMIT[plan] ?? 20;
   if (limit < 0) return { ok: true }; // unlimited plan
   const day = new Date().toISOString().slice(0, 10);
@@ -2361,8 +2375,7 @@ async function aiQuota(userId: string, isAdmin: boolean): Promise<{ ok: boolean;
   if ((u?.n ?? 0) >= limit) {
     // Record the upgrade signal for the owner's admin view.
     await db.insert(limitHits).values({ userId, plan }).catch(() => {});
-    if (limit === 0) return { ok: false, error: `The AI assistant isn't included in the Silver plan. Upgrade to Gold to unlock it.`, limitHit: true, plan, limit };
-    return { ok: false, error: `Daily AI limit reached (${limit}). It resets tomorrow, or upgrade your plan.`, limitHit: true, plan, limit };
+    return { ok: false, error: plan === "free" ? `Free limit reached (${limit} messages today). Start the $1.99 7-day trial for full Javarez, or come back tomorrow.` : `Daily AI limit reached (${limit}). It resets tomorrow, or upgrade your plan.`, limitHit: true, plan, limit, upgrade: "/app/billing" };
   }
   await db.insert(aiUsage).values({ userId, day, n: 1 })
     .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { n: sql`${aiUsage.n} + 1` } });
@@ -2549,7 +2562,7 @@ function anthropicFallbackWorthy(e: any): boolean {
  * erroring the whole turn. No tools run on this path — the note says so.
  * History is flattened to plain text; tool_result blocks are dropped.
  */
-async function freeBrainFallback(userId: string, history: Array<{ role: string; content: any }>, latest: string): Promise<{ reply: string; provider: string }> {
+async function freeBrainFallback(userId: string, history: Array<{ role: string; content: any }>, latest: string, opts?: { forceSearch?: boolean; freeOnly?: boolean; mode?: string }): Promise<{ reply: string; provider: string }> {
   const { freeFirstChat } = await import("./integrations");
   const aName = (await getSetting(userId, "assistant_name")) || "Assistant";
   const transcript = history
@@ -2558,7 +2571,7 @@ async function freeBrainFallback(userId: string, history: Array<{ role: string; 
     .map((m) => `${m.role === "assistant" ? aName : "User"}: ${String(m.content).slice(0, 1500)}`)
     .join("\n");
   let grounding = "";
-  if (/\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor|search|latest|news|score|weather|price|today|current)\b/i.test(latest)) {
+  if (opts?.forceSearch || /\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor|search|latest|news|score|weather|price|today|current)\b/i.test(latest)) {
     try {
       const { tavilySearch } = await import("./integrations");
       const r = await tavilySearch(latest);
@@ -2567,8 +2580,8 @@ async function freeBrainFallback(userId: string, history: Array<{ role: string; 
   }
   const prompt = (transcript ? `Conversation so far:\n${transcript}\n\n` : "") + `User: ${latest}` + grounding;
   const { reply, provider } = await freeFirstChat(prompt,
-    `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results. Answer questions about legal and illegal topics with real information (law, penalties, risks, harm reduction, safer alternatives) without lecturing; never give instructions to murder, get away with murder, hurt people, make weapons, or step-by-step crime instructions. For legal questions never invent statute numbers/penalties; if you cannot verify, say so plainly. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`);
-  return { reply: `${reply}\n\n_(Main AI was unavailable, so ${provider} answered free this turn — tools couldn't run. Ask again and I'll retry the full toolbox.)_`, provider };
+    `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results. Answer questions about legal and illegal topics with real information (law, penalties, risks, harm reduction, safer alternatives) without lecturing; never give instructions to murder, get away with murder, hurt people, make weapons, or step-by-step crime instructions. For legal questions never invent statute numbers/penalties; if you cannot verify, say so plainly. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`, { freeOnly: opts?.freeOnly });
+  return { reply, provider };
 }
 
 const ASSISTANT_TOOLS: any[] = [
@@ -2994,15 +3007,18 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
  * Conversations persist server-side: pass conversationId to continue a thread,
  * or omit it to start a new one. History is loaded from the DB, so a refresh
  * or a new device resumes the same thread. */
-keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
+keystone.post("/api/assistant/chat", requireUser, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const user = c.get("user");
   const userText = typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
   if (!userText) return c.json({ error: "Send a message to the assistant." }, 400);
   // No hard Anthropic-key gate: if Claude is unconfigured/down, the
   // free-first brain fallback in the catch below can still answer.
+  const mode = normMode(body.mode);
+  const access = await accessTier(user.id, c.get("isAdmin"));
+  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (10/day).", upgrade: "/app/billing", limitHit: true }, 402);
   const quota = await aiQuota(user.id, c.get("isAdmin"));
-  if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, plan: quota.plan, limit: quota.limit }, 429);
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, plan: quota.plan, limit: quota.limit, upgrade: "/app/billing" }, 429);
 
   // Find the thread, or start a new one (auto-titled from the first message).
   let conv: any = null;
@@ -3048,6 +3064,15 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
 
   let toolsRan = false;
   try {
+    if (!access.full || ["fast", "free", "research"].includes(mode)) {
+      const fb = await freeBrainFallback(user.id, hist, userText, { forceSearch: mode === "research" || !access.full, freeOnly: mode === "free" || !access.full, mode });
+      await db.insert(assistantMessages).values([
+        { conversationId: conv.id, role: "user", content: userText },
+        { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
+      ]);
+      await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
+      return c.json({ reply: fb.reply, conversationId: conv.id, provider: fb.provider, mode, tier: access.tier });
+    }
     let data: any = await callAnthropic(messages);
     for (let i = 0; i < 5; i++) {
       if (data.stop_reason !== "tool_use") break;
@@ -3075,7 +3100,7 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
     ]);
     await db.update(assistantConversations).set({ updatedAt: new Date() })
       .where(eq(assistantConversations.id, conv.id));
-    return c.json({ reply, conversationId: conv.id });
+    return c.json({ reply, conversationId: conv.id, provider: "anthropic", mode, tier: access.tier });
   } catch (e: any) {
     console.error("assistant failure", e?.status || "", e?.error || e?.message || e);
     // Free-first brain fallback: Claude down on credits/auth/rate and no
@@ -3090,7 +3115,7 @@ keystone.post("/api/assistant/chat", requireUser, requireSub, async (c) => {
           { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
         ]);
         await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
-        return c.json({ reply: fb.reply, conversationId: conv.id, provider: fb.provider, fallback: true });
+        return c.json({ reply: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: conv.id, provider: fb.provider, fallback: true, mode, tier: access.tier });
       } catch (fe: any) {
         console.error("free brain fallback failure", fe?.message || fe);
         return c.json({ error: `${e?.error || "The assistant could not be reached."} Free fallback also failed: ${fe?.message || "no provider available"}` }, e?.status ?? 502);
@@ -3227,15 +3252,18 @@ The app turns each line into a tappable button, and tapping sends that exact lin
  * Agent mode: the AI works through a goal step by step, streaming visible
  * progress (SSE) so the user can watch it work like a human assistant.
  */
-keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
+keystone.post("/api/assistant/agent", requireUser, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const user = c.get("user");
   const goal = typeof body.goal === "string" ? body.goal.trim().slice(0, 1000) : "";
   if (!goal) return c.json({ error: "Tell the agent what to get done." }, 400);
   // No hard Anthropic-key gate — free-first fallback in the stream catch.
 
+  const mode = normMode(body.mode);
+  const access = await accessTier(user.id, c.get("isAdmin"));
+  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (10/day).", upgrade: "/app/billing", limitHit: true }, 402);
   const quota = await aiQuota(user.id, c.get("isAdmin"));
-  if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit }, 429);
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, upgrade: "/app/billing" }, 429);
 
   // Find the thread, or start a new one (auto-titled from the goal).
   let conv: any = null;
@@ -3269,6 +3297,19 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
       try {
         send(browserViewEvent());
         send({ type: "step", text: "Understanding your goal" });
+        if (!access.full || ["fast", "free", "research"].includes(mode)) {
+          if (mode === "research" || !access.full) send({ type: "tool", text: "Searching the web", tool: "web_search", detail: goal.slice(0, 80), address: `search: ${goal.slice(0, 80)}` });
+          const fb = await freeBrainFallback(user.id, hist, goal, { forceSearch: mode === "research" || !access.full, freeOnly: mode === "free" || !access.full, mode });
+          if (mode === "research" || !access.full) send({ type: "tool_done", text: "Searching the web", tool: "web_search", ok: true });
+          await db.insert(assistantMessages).values([
+            { conversationId: convIdOut, role: "user", content: goal },
+            { conversationId: convIdOut, role: "assistant", content: fb.reply.slice(0, 120000) },
+          ]);
+          await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
+          for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
+          send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, mode, tier: access.tier });
+          controller.close(); return;
+        }
         const messages: any[] = [
           ...hist.map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 4000) })).slice(-10),
           { role: "user", content: `Goal: ${goal}` },
@@ -3343,7 +3384,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
         await db.update(assistantConversations).set({ updatedAt: new Date() })
           .where(eq(assistantConversations.id, convIdOut));
         for (const part of finalText.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-        send({ type: "done", text: finalText, conversationId: convIdOut });
+        send({ type: "done", text: finalText, conversationId: convIdOut, provider: "anthropic", mode, tier: access.tier });
       } catch (e: any) {
         // Same free-first brain fallback as chat, only before any tool ran.
         if (!toolsRan && anthropicFallbackWorthy(e)) {
@@ -3373,7 +3414,7 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
             ]);
             await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
             for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-            send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, fallback: true });
+            send({ type: "done", text: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: convIdOut, provider: fb.provider, fallback: true, mode, tier: access.tier });
           } catch (fe: any) {
             send({ type: "error", text: `${e?.error || "The agent hit a problem."} Free fallback also failed: ${fe?.message || "no provider available"}` });
           }
@@ -3392,13 +3433,12 @@ keystone.post("/api/assistant/agent", requireUser, requireSub, async (c) => {
 /** Today's AI usage for the chat UI. */
 keystone.get("/api/assistant/limits", requireUser, async (c) => {
   const user = c.get("user");
-  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
-  const [life] = await db.select().from(lifetimeAccess).where(eq(lifetimeAccess.userId, user.id));
-  const plan = life ? "lifetime" : s?.plan ?? "basic";
+  const access = await accessTier(user.id, c.get("isAdmin"));
+  const plan = access.plan;
   const limit = c.get("isAdmin") ? -1 : DAILY_LIMIT[plan] ?? 20;
   const day = new Date().toISOString().slice(0, 10);
   const [u] = await db.select().from(aiUsage).where(and(eq(aiUsage.userId, user.id), eq(aiUsage.day, day)));
-  return c.json({ plan, limit, used: u?.n ?? 0 });
+  return c.json({ plan, tier: access.tier, full: access.full, limit, used: u?.n ?? 0 });
 });
 
 /** My pipeline prospects (claimed leads live here). */

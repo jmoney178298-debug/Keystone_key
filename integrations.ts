@@ -505,7 +505,7 @@ export function isPlaceholderKey(serviceId: string, key: string | null | undefin
  * provider produced it; if every provider fails, throws ONE plain summary
  * naming each failure so the user knows exactly what to fix.
  */
-export async function freeFirstChat(prompt: string, system?: string): Promise<{ reply: string; provider: string; failures: string[] }> {
+export async function freeFirstChat(prompt: string, system?: string, opts?: { freeOnly?: boolean }): Promise<{ reply: string; provider: string; failures: string[] }> {
   const chain: Array<{ id: string; label: string; run: () => Promise<string> }> = [
     { id: "groq", label: "Groq (free)", run: () => oaiCompatChat("groq", prompt, system) },
     { id: "mistral", label: "Mistral (free)", run: () => oaiCompatChat("mistral", prompt, system) },
@@ -515,7 +515,8 @@ export async function freeFirstChat(prompt: string, system?: string): Promise<{ 
     { id: "grok", label: "Grok", run: () => grokChat(prompt, system) },
   ];
   const failures: string[] = [];
-  for (const step of chain) {
+  const FREE_IDS = new Set(["groq", "mistral", "openrouter", "gemini"]);
+  for (const step of chain.filter((s) => !opts?.freeOnly || FREE_IDS.has(s.id))) {
     const key = await getServiceKey(step.id).catch(() => null);
     if (!key) { failures.push(`${step.label}: no API key connected`); continue; }
     if (isPlaceholderKey(step.id, key)) { failures.push(`${step.label}: saved key looks like a placeholder, not a real key — paste the real key in AI Tools → Integrations`); continue; }
