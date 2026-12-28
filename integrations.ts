@@ -10,9 +10,9 @@
  *   Pluggable (keys stored here): elevenlabs, gemini, perplexity, grok, deepseek, groq, replicate
  */
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
-import { integrationKeys } from "./schema";
+import { integrationKeys, providerControls, providerUsage } from "./schema";
 
 export interface AiService {
   id: string;
@@ -151,6 +151,53 @@ export async function serviceStatuses(): Promise<Array<AiService & { connected: 
     // the UI can say which var manages it (pluggable services have no
     // envVar in the registry — it comes from ENV_MAP here).
     out.push({ ...svc, connected: !!src.key, source: src.source, ...(src.envVar ? { envVar: src.envVar } : {}) });
+  }
+  return out;
+}
+
+
+/* ---------- owner provider controls: on/off + hard monthly cap ---------- */
+/** Estimated cost (cents) — honest estimate for caps/dashboard, not billing.
+ * Free-tier providers cost 0; paid chat estimated per 1k chars in+out. */
+const COST_PER_1K_CENTS: Record<string, number> = { anthropic: 1.5, openai: 1, deepseek: 0.05, grok: 0.5, perplexity: 0.5, tavily: 0, groq: 0, mistral: 0, openrouter: 0, gemini: 0 };
+export function estimateCostCents(provider: string, inChars: number, outChars: number): number {
+  return Math.round(((inChars + outChars) / 1000) * (COST_PER_1K_CENTS[provider] ?? 0));
+}
+export async function logProviderUsage(userId: string | null, provider: string, mode: string | null, kind: string, inChars: number, outChars: number): Promise<void> {
+  try { await db.insert(providerUsage).values({ userId, provider, mode, kind, inputChars: inChars, outputChars: outChars, costCents: estimateCostCents(provider, inChars, outChars) }); } catch {}
+}
+export async function providerMonthSpendCents(provider: string): Promise<number> {
+  const d = new Date(); const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  try {
+    const [r] = await db.select({ total: sql<number>`coalesce(sum(${providerUsage.costCents}),0)` })
+      .from(providerUsage).where(and(eq(providerUsage.provider, provider), gte(providerUsage.createdAt, new Date(start))));
+    return r?.total ?? 0;
+  } catch { return 0; }
+}
+/** Gate checked BEFORE calling a provider: owner switch off, or estimated
+ * month spend at/over the owner's hard cap, means skip to free providers. */
+export async function providerGate(provider: string): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    const [ctl] = await db.select().from(providerControls).where(eq(providerControls.provider, provider));
+    if (ctl && ctl.enabled === 0) return { ok: false, reason: "switched off by owner" };
+    if (ctl && ctl.monthlyCapCents > 0) {
+      const spent = await providerMonthSpendCents(provider);
+      if (spent >= ctl.monthlyCapCents) return { ok: false, reason: `monthly cap reached (est. $${(spent/100).toFixed(2)} of $${(ctl.monthlyCapCents/100).toFixed(2)})` };
+    }
+  } catch {}
+  return { ok: true };
+}
+export async function setProviderControl(provider: string, enabled: boolean, monthlyCapCents: number): Promise<void> {
+  await db.insert(providerControls).values({ provider, enabled: enabled ? 1 : 0, monthlyCapCents: Math.max(0, Math.round(monthlyCapCents)), updatedAt: Date.now() })
+    .onConflictDoUpdate({ target: providerControls.provider, set: { enabled: enabled ? 1 : 0, monthlyCapCents: Math.max(0, Math.round(monthlyCapCents)), updatedAt: Date.now() } });
+}
+export async function listProviderControls(): Promise<Array<{ provider: string; enabled: boolean; monthlyCapCents: number; monthSpendCents: number }>> {
+  const rows = await db.select().from(providerControls).catch(() => [] as any[]);
+  const byId = new Map(rows.map((r: any) => [r.provider, r]));
+  const out = [];
+  for (const svc of AI_SERVICES) {
+    const ctl: any = byId.get(svc.id);
+    out.push({ provider: svc.id, enabled: !ctl || ctl.enabled !== 0, monthlyCapCents: ctl?.monthlyCapCents ?? 0, monthSpendCents: await providerMonthSpendCents(svc.id) });
   }
   return out;
 }
@@ -295,7 +342,8 @@ export async function geminiChat(prompt: string, system?: string): Promise<strin
  * console.perplexity.ai has no purchased API credits (or the key was
  * revoked / lacks access) — not a bug in this code.
  */
-export async function perplexitySearch(query: string): Promise<{ answer: string; citations: string[] }> {
+export async function perplexitySearch(query: string, userId?: string): Promise<{ answer: string; citations: string[] }> {
+  const gate = await providerGate("perplexity"); if (!gate.ok) throw new Error(`Perplexity ${gate.reason}.`);
   const key = await getServiceKey("perplexity");
   if (!key) throw new Error("Perplexity API key not configured. Add it in AI Tools → Integrations.");
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -358,7 +406,9 @@ export async function perplexitySearch(query: string): Promise<{ answer: string;
   if (j?.status && j.status !== "completed" && j.status !== "succeeded") {
     throw new Error(`Perplexity run ended with status "${j.status}". Try again in a moment.`);
   }
-  return parseAgentResponse(j);
+  const parsed = parseAgentResponse(j);
+  await logProviderUsage(userId ?? null, "perplexity", "research", "search", query.length, parsed.answer.length);
+  return parsed;
 }
 
 /**
@@ -371,7 +421,8 @@ export async function perplexitySearch(query: string): Promise<{ answer: string;
  * app's {answer, citations} contract, same as Perplexity's Agent API.
  * Docs: https://docs.tavily.com/documentation/api-reference/endpoint/search
  */
-export async function tavilySearch(query: string, timeRange?: string): Promise<{ answer: string; citations: string[] }> {
+export async function tavilySearch(query: string, timeRange?: string, userId?: string): Promise<{ answer: string; citations: string[] }> {
+  const gate = await providerGate("tavily"); if (!gate.ok) throw new Error(`Tavily ${gate.reason}.`);
   const key = await getServiceKey("tavily");
   if (!key) throw new Error("Tavily API key not configured. Add it in AI Tools → Integrations.");
   // timeRange (day/week/month/year) restricts results to that window — use it
@@ -405,6 +456,7 @@ export async function tavilySearch(query: string, timeRange?: string): Promise<{
   // If Tavily didn't generate an answer, compose one from the top snippets so
   // the caller still gets a usable {answer, citations} pair.
   const finalAnswer = answer || (Array.isArray(j?.results) ? j.results.slice(0, 3).map((res: any) => res?.content || "").filter(Boolean).join("\n") : "");
+  await logProviderUsage(userId ?? null, "tavily", "research", "search", query.length, finalAnswer.length);
   return { answer: finalAnswer, citations: [...new Set(citations)] };
 }
 
@@ -505,7 +557,7 @@ export function isPlaceholderKey(serviceId: string, key: string | null | undefin
  * provider produced it; if every provider fails, throws ONE plain summary
  * naming each failure so the user knows exactly what to fix.
  */
-export async function freeFirstChat(prompt: string, system?: string, opts?: { freeOnly?: boolean }): Promise<{ reply: string; provider: string; failures: string[] }> {
+export async function freeFirstChat(prompt: string, system?: string, opts?: { freeOnly?: boolean; userId?: string; mode?: string }): Promise<{ reply: string; provider: string; failures: string[] }> {
   const chain: Array<{ id: string; label: string; run: () => Promise<string> }> = [
     { id: "groq", label: "Groq (free)", run: () => oaiCompatChat("groq", prompt, system) },
     { id: "mistral", label: "Mistral (free)", run: () => oaiCompatChat("mistral", prompt, system) },
@@ -517,12 +569,15 @@ export async function freeFirstChat(prompt: string, system?: string, opts?: { fr
   const failures: string[] = [];
   const FREE_IDS = new Set(["groq", "mistral", "openrouter", "gemini"]);
   for (const step of chain.filter((s) => !opts?.freeOnly || FREE_IDS.has(s.id))) {
+    const gate = await providerGate(step.id);
+    if (!gate.ok) { failures.push(`${step.label}: ${gate.reason}`); continue; }
     const key = await getServiceKey(step.id).catch(() => null);
     if (!key) { failures.push(`${step.label}: no API key connected`); continue; }
     if (isPlaceholderKey(step.id, key)) { failures.push(`${step.label}: saved key looks like a placeholder, not a real key — paste the real key in AI Tools → Integrations`); continue; }
     try {
       const reply = (await step.run() || "").trim();
       if (!reply) { failures.push(`${step.label}: returned an empty reply`); continue; }
+      await logProviderUsage(opts?.userId ?? null, step.id, opts?.mode ?? null, "chat", prompt.length, reply.length);
       return { reply, provider: step.id, failures };
     } catch (e: any) {
       failures.push(`${step.label}: ${String(e?.message || "request failed").slice(0, 200)}`);

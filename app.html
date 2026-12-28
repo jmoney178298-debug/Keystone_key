@@ -142,6 +142,8 @@ a{color:var(--volt2)}
   .side .secnav{display:flex;flex-direction:row;flex:none}
   .convolist{display:none}
 }
+.chip.hook{border:1.5px solid #2dd4bf;color:#2dd4bf;background:rgba(45,212,191,.10);font-weight:700;padding:9px 14px;border-radius:999px;box-shadow:0 0 0 1px rgba(45,212,191,.15)}
+.chip.hook:hover,.chip.hook:focus-visible{background:#2dd4bf;color:#04211d;outline:2px solid #7dd3fc;outline-offset:2px}
 </style></head><body>
 <nav class="side" id="side"></nav><main id="main"></main>
 <nav id="mnav"><button data-v="home" onclick="goHome()"><span>🏠</span>Home</button><button data-v="chat" onclick="setView('chat')"><span>💬</span>Chat</button><button data-v="aff" onclick="setView('aff')"><span>💸</span>Affiliates</button><button data-v="voice" onclick="openVoicePanel()"><span>🎙️</span>Voice</button><button data-v="setup" onclick="openSettings()"><span>⚙️</span>Setup</button></nav>
@@ -162,7 +164,7 @@ const dshort=t=>{try{return new Date(t).toLocaleDateString(undefined,{month:'sho
 
 function renderSide(){
   const cl=(convos||[]).slice(0,60);
-  const SEC=[['home','🏠','Home'],['chat','💬','Chat'],['funnels','🎯','Funnels & Leads'],['videos','🎬','Videos'],['studio','🎨','Studio'],['tools','🧰','AI Tools'],['aff','💸','Affiliates']];
+  const SEC=[['home','🏠','Home'],['chat','💬','Chat'],['projects','🛠️','Builder & Projects'],['memory','🧠','Memory'],['funnels','🎯','Funnels & Leads'],['videos','🎬','Videos'],['studio','🎨','Studio'],['tools','🧰','AI Tools'],['aff','💸','Affiliates']];
   const secHtml='<div class="secnav">'+SEC.map(([v,ic,l])=>{
     const on=(v=='home'&&view=='chat'&&!chatId)||(v=='chat'&&view=='chat'&&!!chatId)||view==v;
     return `<button class="nav ${on?'on':''}" onclick="${v=='home'?'goHome()':`setView('${v}')`}">${ic} ${l}</button>`;
@@ -174,7 +176,7 @@ function renderSide(){
     `<div class="foot"><span class="pill">${limits.limit<0?'AI: unlimited':`AI: ${limits.used}/${limits.limit} today`}</span><button class="nav" id="pwaBtn" style="display:none;border:1px solid var(--lime);color:var(--lime)" onclick="pwaInstall()">Install app</button><button class="nav" onclick="openSettings()">\u2699\uFE0F Assistant setup</button><button class="nav" onclick="setView('bill')">Billing</button>${isAdmin?`<button class="nav" onclick="setView('admin')">Admin</button>`:''}<button class="nav" onclick="out()">Sign out</button></div>`;
   showPwaBtn();
 }
-const VIEWS=['chat','funnels','videos','studio','tools','aff','bill','admin'];
+const VIEWS=['chat','projects','memory','funnels','videos','studio','tools','aff','bill','admin'];
 function setView(v){view=VIEWS.includes(v)?v:'chat';artifactTab='preview';render();try{window.scrollTo(0,0)}catch(e){}}
 function goHome(){newChat()}
 async function out(){chatId=null;msgs=[];artifact=null;try{Object.keys(localStorage).filter(k=>k.indexOf('aiu_')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}await api('/api/auth/sign-out',{});location.href='/'}
@@ -186,7 +188,16 @@ setInterval(saveChatState,15000);
 window.addEventListener('pagehide',saveChatState);
 
 /* ---------- chat ---------- */
-const CHIPS=['Build a lead funnel for my business','Make a spokesperson video ad','Create an image for my ad','Show my new leads'];
+const HOOKS={
+ auto:[['💰','Turn my idea into money','Turn my idea into money — give me a real plan to sell it'],['🌐','Build my website in minutes','Build my website in minutes — ask me what my business is'],['📍','Find customers near me','Find customers near me — who should I target first?'],['✍️','Write posts that sell','Write posts that sell for my business'],['🤔','Answer anything — try me','Answer anything — try me with a hard question'],['🎯','Make my funnel today','Make my funnel today']],
+ builder:[['🎯','Make my funnel today','Make my funnel today'],['🌐','Build my website in minutes','Build my website in minutes'],['💰','Turn my idea into money','Turn my idea into a sales funnel'],['📧','Emails that bring buyers back','Write follow-up emails that bring buyers back']],
+ research:[['📍','Find customers near me','Research competitors near me and find customers I can win'],['🔎','Spy my competitors','Research my competitors — prices, offers, weaknesses'],['💸','What should I charge?','Research what businesses like mine charge']],
+ developer:[['💻','Build me a tool','Build me a small tool in code'],['🐛','Fix my code','Fix my code — I will paste it next'],['⚡','Automate this for me','Write a script to automate a boring task']],
+ fast:[['⚡','Plan my week','Plan my week in 5 bullets'],['✍️','Write posts that sell','Write 3 posts that sell'],['🤔','Explain this simply','Explain this simply: ']],
+ deep:[['🧠','Big decision? Think deep','Help me think through a big business decision'],['💰','Turn my idea into money','Turn my idea into money — deep plan, real numbers']],
+ free:[['🤔','Answer anything — try me','Answer anything — try me'],['⚡','Plan my week','Plan my week'],['✍️','Write posts that sell','Write posts that sell for my business']],
+};
+function hookChips(){const list=HOOKS[routerMode]||HOOKS.auto;return list.map(([ic,label,prompt])=>`<button class="chip hook" onclick="sendChat('${prompt.replace(/'/g,"\\'")}')" aria-label="${esc(label)}">${ic} <b>${esc(label)}</b></button>`).join('')}
 function mdInline(s){
   // s is already HTML-escaped. Inline markdown: `code`, **bold**, *italic*,
   // [label](url), bare URLs (clickable), ## headings, - bullets.
@@ -262,11 +273,11 @@ function watchDoneHtml(m){
 
 function vChat(){
   return `<div class="fade" style="display:flex;flex-direction:column;min-height:calc(100vh - 60px)">
-  <div class="chips">${CHIPS.map(c=>`<button class="chip" onclick="sendChat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('')}</div>
-  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'&&m.mode?`<div class="sub" style="margin-top:6px">${esc(MODE_LABELS[m.mode]||m.mode)}${m.provider?' · '+esc(m.provider):''}</div>`:''}${m.role=='assistant'?`<div class="msgactions" style="margin-top:6px;display:flex;gap:6px"><button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="cp(msgs[${i}].content)">📋 Copy</button>${i==msgs.length-1?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="regenLast()">↻ Regenerate</button>`:''}</div>`:''}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
+  <div class="chips" role="group" aria-label="Suggestions">${hookChips()}</div>
+  <div id="chatlog" style="flex:1">${msgs.map((m,i)=>{const opts=(m.role=='assistant'&&!m.optionsUsed)?parseOptions(m.content):[];const pills=opts.length?`<div class="qopts${m.optionsUsed?' used':''}">${opts.map((o,j)=>`<button class="qopt" onclick="tapOption(${i},${j})">${esc(o)}</button>`).join('')}</div>`:'';return `<div class="msg ${m.role=='user'?'user':'ai'}">${m.role=='assistant'?`<button onclick="speakMsg(${i},this)" title="Listen" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;opacity:.7">\uD83D\uDD0A</button>`:''}${fmtBody(stripOptions(m.content))}${m.role=='assistant'&&m.mode?`<div class="sub" style="margin-top:6px">${esc(MODE_LABELS[m.mode]||m.mode)}${m.provider?' · '+esc(m.provider):''}</div>`:''}${m.role=='assistant'&&m.sources&&m.sources.length?`<div class="sub" style="margin-top:6px"><b>Sources:</b> ${m.sources.map((u,j)=>`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#7dd3fc">[${j+1}] ${esc(u.replace(/^https?:\/\//,'').slice(0,60))}</a>`).join(' · ')}</div>`:''}${m.role=='assistant'&&m.mode=='research'&&m.verified===false?`<div class="sub" style="margin-top:6px">⚠ Could not verify with live sources</div>`:''}${m.role=='assistant'?`<div class="msgactions" style="margin-top:6px;display:flex;gap:6px"><button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="cp(msgs[${i}].content)">📋 Copy</button>${i==msgs.length-1?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="regenLast()">↻ Regenerate</button>`:''}${/```/.test(m.content)?`<button class="btn ghost" style="padding:4px 10px;font-size:12px" onclick="saveSnippetFromMsg(${i})">💾 Save snippet</button>`:''}</div>`:''}${m.role=='assistant'?watchDoneHtml(m):''}${pills}${m.role=='assistant'?explainPill(i):''}</div>`}).join('')||welcomeHtml()}</div>
   <div id="artifact"></div>
   <div class="sub" id="usageLine" style="padding:4px 2px" aria-live="polite">${limits.limit<0?'AI: unlimited today':limits.plan=='free'?'Free: '+Math.max(0,limits.limit-limits.used)+' of '+limits.limit+' messages left today — $1.99 trial unlocks full Javarez':`AI: ${Math.max(0,limits.limit-limits.used)} of ${limits.limit} left today`}</div>
-  <div class="row" style="gap:6px;padding:2px 0;flex-wrap:wrap" role="group" aria-label="Router mode">${[['auto','Auto'],['fast','Fast'],['deep','Deep thinking'],['research','Web research'],['builder','Builder'],['free','Free']].map(([v,l])=>`<button class="chip" aria-pressed="${routerMode==v}" style="${routerMode==v?'border-color:var(--teal,#2dd4bf);color:var(--teal,#2dd4bf)':''}" onclick="routerMode='${v}';render()">${l}</button>`).join('')}</div>
+  <div class="row" style="gap:6px;padding:2px 0;flex-wrap:wrap" role="group" aria-label="Router mode">${[['auto','Auto'],['fast','Fast'],['deep','Deep thinking'],['research','Web research'],['builder','Builder'],['free','Free'],['developer','💻 Developer']].map(([v,l])=>`<button class="chip" aria-pressed="${routerMode==v}" style="${routerMode==v?'border-color:var(--teal,#2dd4bf);color:var(--teal,#2dd4bf)':''}" onclick="routerMode='${v}';render()">${l}</button>`).join('')}</div>
   <div class="composer pluswrap"><button class="btn ghost" id="plusBtn" onclick="togglePlus(event)" title="Quick actions" style="border-radius:14px;padding:10px 14px;flex:none">+</button><div class="plusmenu" id="plusMenu" style="display:none"><button onclick="quickAct('Build a lead funnel for my business')">\uD83C\uDFAF Build a funnel</button><button onclick="quickAct('Make a spokesperson video ad for my business')">\uD83C\uDFAC Make a video ad</button><button onclick="quickAct('Create an AI image for my marketing: ')">\uD83C\uDFA8 Create an image</button><button onclick="quickAct('Create a voiceover for this script: ')">\uD83C\uDF99\uFE0F Voiceover</button><button onclick="quickAct('Show my new leads')">\uD83D\uDC65 Show my leads</button><button onclick="quickAct('What is my affiliate referral link?')">\uD83D\uDD17 Referral link</button></div><textarea id="cin" rows="2" aria-label="Message your assistant" placeholder="Ask anything, or tell me what to build..." onkeydown="if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn ghost" onclick="openVoicePanel()" title="Voice — make your assistant sound like you" style="border-radius:14px;padding:10px 13px;flex:none">🎙️</button><button class="btn ghost" id="micBtn" onclick="voiceInput()" title="Voice input — speak your message" aria-label="Voice input" style="border-radius:14px;padding:10px 13px;flex:none">🎤</button><button class="btn" id="csend" onclick="sendChat()">Send</button></div>
   </div>`;
 }
@@ -274,7 +285,7 @@ function togglePlus(e){e.stopPropagation();const m=document.getElementById('plus
 function quickAct(prompt){document.getElementById('plusMenu').style.display='none';sendChat(prompt)}
 
 /* ---------- Agent mode: watch the AI work step by step ---------- */
-let artifactTab='preview'; let routerMode='auto'; const MODE_LABELS={auto:'Auto',fast:'Fast',deep:'Deep thinking',research:'Web research',builder:'Builder',free:'Free'};
+let artifactTab='preview'; let routerMode='auto'; const MODE_LABELS={auto:'Auto',fast:'Fast',deep:'Deep thinking',research:'Web research',builder:'Builder',free:'Free',developer:'Developer'};
 function renderArtifact(){
   const el=$('#artifact'); if(!el) return;
   if(!artifact){el.innerHTML='';return}
@@ -332,7 +343,7 @@ async function sendChat(prefill){
     else if(e.state=='starting')view.innerHTML='<div>⏳ <b>Browser session starting…</b><br>Opening the mini-browser.</div>';
     else if(e.state=='waiting')view.innerHTML='<div>⏳ <b>Browser session waiting</b><br>The live mini-browser plugs in here once browser driving is switched on. The steps below are real, as they happen.</div>';
   };
-  let finalText='', newConvId=null, errMsg='', streamed='', doneMode='', doneProvider='';
+  let finalText='', newConvId=null, errMsg='', streamed='', doneMode='', doneProvider='', doneSources=[], doneVerified=null;
   try{
     const r=await fetch('/api/assistant/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal:text,conversationId:chatId,mode:routerMode}),signal:agentAbort.signal});
     if(r.status===429||r.status===402){const j=await r.json().catch(()=>({}));errMsg=j.error||'Daily AI limit reached.';showUpgrade(j);}
@@ -351,7 +362,7 @@ async function sendChat(prefill){
               else if(e.type=='tool_done'){finishCur(e.ok!==false)}
               else if(e.type=='browser'){setBrowser(e)}
               else if(e.type=='delta'){streamed+=e.text||'';const lv=document.getElementById('liveReply');if(lv){lv.innerHTML=fmtBody(stripOptions(streamed));log.scrollTop=log.scrollHeight}}
-              else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');doneMode=e.mode||'';doneProvider=e.provider||'';if(e.conversationId)newConvId=e.conversationId}
+              else if(e.type=='done'){finishCur(true);setNow('✅','Done');const ws=document.getElementById('watchStatus');if(ws){ws.textContent='✅ Done';ws.classList.add('st-ok')}finalText=String(e.text||'');doneMode=e.mode||'';doneProvider=e.provider||'';doneSources=e.sources||[];doneVerified=e.verified;if(e.conversationId)newConvId=e.conversationId}
               else if(e.type=='error'){errMsg=e.text||'The agent hit a problem.'}
             }catch{}
           }
@@ -374,7 +385,7 @@ async function sendChat(prefill){
     const ma=reply.match(/```html-artifact\s*\n([\s\S]*?)```/);
     if(ma){artifact={name:text.slice(0,48)||'project',code:ma[1].trim()};reply=stripArtifact(reply)||'Done — your project is ready in the preview panel below.';}
     // The watch card collapses into an expandable step log on the reply.
-    msgs.push({role:'assistant',content:reply,mode:doneMode,provider:doneProvider,workLog:workLog.filter(s=>s.ok!==null||workLog.length>1)});
+    msgs.push({role:'assistant',content:reply,mode:doneMode,provider:doneProvider,sources:doneSources,verified:doneVerified,workLog:workLog.filter(s=>s.ok!==null||workLog.length>1)});
     loadConvos();
     if(ASSISTANT_PERSONALITY.autoSpeak!==false)autoSpeakReply(reply);
   }
@@ -417,6 +428,57 @@ async function delConvo(){
   await fetch('/api/assistant/conversations/'+chatId,{method:'DELETE'});
   chatId=null;msgs=[];artifact=null;saveChatState();loadConvos();render();
 }
+
+
+/* ---------- Builder + project library + snippets (Features 4/5) ---------- */
+let PROJECTS=[], SNIPPETS=[], curProject=null, builderQs=null;
+function vProjects(){return `<div class="fade"><h1>Build<i>er</i> & Projects</h1><p class="sub">Say it plain — website, sales funnel, document, or small app. Preview it, ask for changes in plain words, export when ready. Saved here to reopen anytime.</p>
+<div class="card"><b>Make something</b><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><select id="bKind" style="max-width:160px"><option value="website">Website</option><option value="funnel">Sales funnel</option><option value="document">Document</option><option value="app">Small app</option></select><input id="bReq" placeholder="e.g. Website for my roofing business in Denver" style="flex:1;min-width:200px"><button class="btn lime" onclick="builderStart()">Build it</button></div><div id="bQs"></div></div>
+<div id="projPreview">${curProject?projectPreviewHtml():''}</div>
+<div class="card"><b>Your projects</b><div id="projList">${projectListHtml()}</div></div>
+<div class="card"><b>💻 Developer snippets</b><p class="sub" style="margin:6px 0">Save code from chat (💾 on a reply) or paste your own. Developer mode is in the chat mode chips.</p><div class="row" style="gap:8px;flex-wrap:wrap"><input id="snTitle" placeholder="Snippet title" style="flex:1;min-width:140px"><input id="snLang" placeholder="Language" style="max-width:130px"><button class="btn lime" onclick="snippetAdd()">Save snippet</button></div><textarea id="snCode" rows="4" placeholder="Paste code here…" style="width:100%;margin-top:8px"></textarea><div id="snList">${snippetListHtml()}</div></div></div>`}
+function projectListHtml(){return (PROJECTS||[]).map(p=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap;gap:6px"><span><b>${esc(p.title)}</b> <span class="pill">${esc(p.kind)}</span> <span class="pill">${esc(p.status)}</span></span><span class="row" style="gap:6px"><button class="btn ghost" onclick="projectOpen(${p.id})">Open</button><button class="btn ghost" onclick="projectExport(${p.id})">Export</button><button class="btn danger" onclick="projectDel(${p.id})">Delete</button></span></div>`).join('')||'<p class="sub">No projects yet — build your first above.</p>'}
+function projectPreviewHtml(){const p=curProject;if(!p)return'';const isHtml=p.kind=='website'||p.kind=='app';return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>${esc(p.title)}</b><span class="row" style="gap:6px"><button class="btn ghost" onclick="projectExport(${p.id})">Export / publish file</button><button class="btn ghost" onclick="cp(curProject.content)">Copy</button></span></div>
+${isHtml?`<iframe id="projFrame" title="Project preview" sandbox="allow-scripts" style="width:100%;height:420px;border:1px solid var(--line);border-radius:12px;margin-top:10px;background:#fff"></iframe>`:`<pre style="white-space:pre-wrap;margin-top:10px">${esc(p.content)}</pre>`}
+<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input id="projEdit" placeholder="Plain-words change — e.g. make the header dark blue" style="flex:1;min-width:200px"><button class="btn lime" onclick="projectEdit()">Apply change</button></div></div>`}
+async function projectsLoad(){const r=await api('/api/projects');PROJECTS=r.ok?r.data:[];const s=await api('/api/snippets');SNIPPETS=s.ok?s.data:[];if(view=='projects')render()}
+function snippetListHtml(){return (SNIPPETS||[]).map(s=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span><b>${esc(s.title)}</b> <span class="pill">${esc(s.language)}</span></span><span class="row" style="gap:6px"><button class="btn ghost" onclick="cp(SNIPPETS.find(x=>x.id==${s.id}).code)">📋 Copy</button><button class="btn danger" onclick="snippetDel(${s.id})">Delete</button></span></div><pre style="white-space:pre-wrap;margin-top:6px">${esc(String(s.code).slice(0,2000))}</pre></div>`).join('')||'<p class="sub">No snippets yet.</p>'}
+async function snippetAdd(){const code=document.getElementById('snCode').value;if(!code.trim()){toast('Paste code first.');return}const r=await api('/api/snippets',{title:document.getElementById('snTitle').value,language:document.getElementById('snLang').value,code});if(r.ok){toast('Snippet saved');projectsLoad()}else toast(r.data.error||'Save failed')}
+async function snippetDel(id){if(!confirm('Delete this snippet?'))return;await api('/api/snippets/'+id,null,'DELETE');projectsLoad()}
+async function saveSnippetFromMsg(i){const m=msgs[i];if(!m)return;const mm=String(m.content).match(/```(\w*)\n([\s\S]*?)```/);if(!mm){toast('No code block in that reply.');return}const r=await api('/api/snippets',{title:mm[2].trim().split('\n')[0].slice(0,60),language:mm[1]||'text',code:mm[2]});toast(r.ok?'💾 Snippet saved — find it in Projects':'Save failed')}
+async function builderStart(answers,skip){
+  const kind=document.getElementById('bKind').value, req=document.getElementById('bReq').value.trim();
+  if(!req){toast('Tell me what to build first.');return}
+  toast('Building…');
+  const r=await api('/api/builder',{kind,request:req,answers:answers||[],skipQuestions:!!skip});
+  if(r.ok&&r.data.needsAnswers){builderQs=r.data.questions;document.getElementById('bQs').innerHTML=`<div style="margin-top:10px"><b>Quick — so I build the right thing:</b>${builderQs.map((q,i)=>`<label style="display:block;margin-top:8px">${esc(q)}<input id="bAns${i}" style="width:100%;margin-top:4px"></label>`).join('')}<div class="row" style="gap:8px;margin-top:10px"><button class="btn lime" onclick="builderAnswer()">Build with these answers</button><button class="btn ghost" onclick="builderStart([],true)">Just build it</button></div></div>`;return}
+  if(r.ok&&r.data.project){curProject=r.data.project;builderQs=null;toast('✅ Built — preview below');await projectsLoad()}
+  else if(r.status==402||r.status==429)showUpgrade(r.data);
+  else toast(r.data.error||'Build failed');
+}
+function builderAnswer(){const ans=(builderQs||[]).map((q,i)=>(document.getElementById('bAns'+i)||{}).value||'').filter(Boolean);builderStart(ans.length?ans:['Use your best judgment'],!ans.length)}
+async function projectOpen(id){const r=await api('/api/projects/'+id);if(r.ok){curProject=r.data;render();const f=document.getElementById('projFrame');if(f)f.srcdoc=curProject.content}else toast('Could not open project')}
+async function projectEdit(){const ins=document.getElementById('projEdit').value.trim();if(!ins||!curProject)return;toast('Applying change…');const r=await api('/api/projects/'+curProject.id+'/edit',{instruction:ins});if(r.ok){curProject=r.data.project;toast('✅ Updated');render();const f=document.getElementById('projFrame');if(f)f.srcdoc=curProject.content}else toast(r.data.error||'Edit failed')}
+function projectExport(id){window.open('/api/projects/'+id+'/export','_blank')}
+async function projectDel(id){if(!confirm('Delete this project?'))return;await api('/api/projects/'+id,null,'DELETE');if(curProject&&curProject.id==id)curProject=null;projectsLoad()}
+
+/* ---------- What Javarez remembers (Feature 6) ---------- */
+let MEM=null;
+function vMemory(){return `<div class="fade"><h1>What Javarez <i>remembers</i></h1><p class="sub">${MEM?esc(MEM.saved):'Loading…'}</p><div id="memBody">${memHtml()}</div></div>`}
+function memHtml(){
+  if(!MEM)return '<div class="card">Loading…</div>';
+  const notes=(MEM.notes||[]).map((n,i)=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap;gap:6px"><span style="flex:1;min-width:180px">${esc(n)}</span><span class="row" style="gap:6px"><button class="btn ghost" onclick="memEdit(${i})">✏️ Edit</button><button class="btn danger" onclick="memDel(${i})">Delete</button></span></div>`).join('')||'<p class="sub">Nothing filed yet. Tell Javarez a preference in chat, or add one below.</p>';
+  const P=MEM.profile||{};
+  return `<div class="card"><b>Memory notes</b>${notes}<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input id="memNew" placeholder="Remember this: e.g. I run a roofing company in Denver" style="flex:1;min-width:200px"><button class="btn lime" onclick="memAdd()">Remember it</button></div></div>
+  <div class="card"><b>Your profile</b><p class="sub" style="margin-top:6px">${esc([P.firstName,P.lastName].filter(Boolean).join(' ')||'No name saved')}${P.city?' · '+esc(P.city):''}${P.state?', '+esc(P.state):''}</p><p class="sub">Edit profile in Assistant setup.</p></div>
+  <div class="card"><b>🗑️ Delete my data</b><p class="sub" style="margin:6px 0">Deletes chats, projects, snippets, memory, settings, funnels, leads and usage. Account + billing records stay for legal/tax reasons. This cannot be undone.</p><button class="btn danger" onclick="deleteMyData()">Delete my data</button></div>`;
+}
+async function memoryLoad(){const r=await api('/api/memory');MEM=r.ok?r.data:null;if(view=='memory')render()}
+async function memAdd(){const v=document.getElementById('memNew').value.trim();if(!v)return;const r=await api('/api/memory',{note:v});if(r.ok){MEM.notes=r.data.notes;render()}else toast(r.data.error||'Failed')}
+async function memEdit(i){const v=prompt('Edit this memory:',MEM.notes[i]);if(!v||!v.trim())return;const r=await api('/api/memory/'+i,{note:v.trim()},'PATCH');if(r.ok){MEM.notes=r.data.notes;render()}else toast(r.data.error||'Failed')}
+async function memDel(i){if(!confirm('Forget this?'))return;const r=await api('/api/memory/'+i,null,'DELETE');if(r.ok){MEM.notes=r.data.notes;render()}}
+async function deleteMyData(){const v=prompt('This deletes your chats, projects, memory and settings. Type DELETE to confirm:');if(v!=='DELETE')return;const r=await api('/api/memory/delete-my-data',{confirm:'DELETE'});if(r.ok){msgs=[];chatId=null;artifact=null;curProject=null;MEM=null;toast('Your data was deleted.');memoryLoad()}else toast(r.data.error||'Delete failed')}
+
 
 /* ---------- funnels & leads ---------- */
 let F=[],FL=[],PR=[];
@@ -587,12 +649,15 @@ async function admLoad(){
   const g=async p=>{const r=await api(p);if(!r.ok)throw new Error(r.data&&r.data.error||('Failed: '+p));return r.data};
   const el=()=>document.getElementById('adm');
   try{
-    const [o,subs,ls,affs,refs,ideaz,hits,sess]=await Promise.all([g('/api/admin/overview'),g('/api/admin/subscribers'),g('/api/admin/leads'),g('/api/admin/affiliates'),g('/api/admin/referrals?status=pending'),g('/api/admin/ideas'),g('/api/admin/limit-hits'),g('/api/admin/sessions')]);
+    const [dash,o,subs,ls,affs,refs,ideaz,hits,sess]=await Promise.all([g('/api/admin/dashboard').catch(()=>null),g('/api/admin/overview'),g('/api/admin/subscribers'),g('/api/admin/leads'),g('/api/admin/affiliates'),g('/api/admin/referrals?status=pending'),g('/api/admin/ideas'),g('/api/admin/limit-hits'),g('/api/admin/sessions')]);
     if(!el())return;
     let SVCS=[];try{const ri=await api('/api/integrations');if(ri.ok)SVCS=ri.data.services||[]}catch(e){SVCS=[]}
     const svcCard=SVCS.length?`<div class="card"><b>AI services</b><div style="color:var(--stone);font-size:13px;margin-bottom:4px">Connection health — owner only.<button class="btn ghost" style="margin-left:8px" onclick="setView('tools')">Fix in AI Tools</button></div>${SVCS.map(s=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between"><b>${esc(s.name)}</b><span class="pill ${s.connected?'st-ok':'st-bad'}">${s.connected?'✓ Connected':'✕ Down'}</span></div>`).join('')}</div>`:'';
     const c=s=>(o.subscribers.find(x=>x.status==s)||{n:0}).n;
-    el().innerHTML=`<div class="grid"><div class="card"><label>Trialing</label><div class="stat mono">${c('trialing')}</div></div><div class="card"><label>Paying</label><div class="stat mono">${c('active')}</div></div><div class="card"><label>New demo requests</label><div class="stat mono">${o.newInboundLeads}</div></div><div class="card"><label>Won revenue</label><div class="stat mono">${money(o.wonRevenue)}</div></div><div class="card"><label>Total collected</label><div class="stat mono">${usd(o.totalCollectedCents||0)}</div></div><div class="card"><label>MRR</label><div class="stat mono">${usd(o.mrrCents||0)}</div></div></div>
+    el().innerHTML=`${dash?`<div class="grid"><div class="card"><label>Signups</label><div class="stat mono">${dash.signups.total}</div><p class="sub">+${dash.signups.today} today · +${dash.signups.week} this week</p></div><div class="card"><label>AI usage today</label><div class="stat mono">${dash.usageToday}</div></div><div class="card"><label>Est. AI cost today</label><div class="stat mono">${usd(dash.costTodayCents)}</div><p class="sub">Month est. ${usd(dash.costMonthCents)} (estimate, not billing)</p></div><div class="card"><label>Waitlist / demo</label><div class="stat mono">${dash.waitlist}</div></div></div>
+    <div class="card"><b>Providers — spend, cap & on/off</b><p class="sub" style="margin:6px 0">Cap hit or switched off = Javarez falls back to free providers automatically.</p>${(dash.providers||[]).map(pr=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap;gap:6px"><span><b>${esc(pr.name)}</b> <span class="pill ${pr.enabled?'st-ok':'st-bad'}">${pr.enabled?'✓ On':'✕ Off'}</span></span><span class="sub">Month est. ${usd(pr.monthSpendCents)}${pr.monthlyCapCents?' / cap '+usd(pr.monthlyCapCents):' · no cap'}</span><span class="row" style="gap:6px"><input id="cap-${pr.provider}" type="number" min="0" step="1" placeholder="Cap $/mo" value="${pr.monthlyCapCents?pr.monthlyCapCents/100:''}" style="max-width:110px"><button class="btn ghost" onclick="providerCtl('${pr.provider}',${pr.enabled?0:1})">${pr.enabled?'Turn off':'Turn on'}</button><button class="btn ghost" onclick="providerCtl('${pr.provider}',${pr.enabled?1:0})">Save cap</button></span></div>`).join('')}</div>
+    <div class="card"><b>Top requests</b>${(dash.topRequests||[]).map(t=>`<div class="row" style="padding:6px 0;border-top:1px solid var(--line);justify-content:space-between"><span>${esc(t.request)}</span><span class="pill">${t.count}×</span></div>`).join('')||'<p class="sub">No requests yet.</p>'}</div>
+    <div class="card"><b>Recent build requests</b>${(dash.recentBuilds||[]).map(b=>`<div class="row" style="padding:6px 0;border-top:1px solid var(--line);justify-content:space-between"><span>${esc(b.title)}</span><span class="pill">${esc(b.kind)} · ${esc(b.status)}</span></div>`).join('')||'<p class="sub">No builds yet.</p>'}</div>`:''}<div class="grid"><div class="card"><label>Trialing</label><div class="stat mono">${c('trialing')}</div></div><div class="card"><label>Paying</label><div class="stat mono">${c('active')}</div></div><div class="card"><label>New demo requests</label><div class="stat mono">${o.newInboundLeads}</div></div><div class="card"><label>Won revenue</label><div class="stat mono">${money(o.wonRevenue)}</div></div><div class="card"><label>Total collected</label><div class="stat mono">${usd(o.totalCollectedCents||0)}</div></div><div class="card"><label>MRR</label><div class="stat mono">${usd(o.mrrCents||0)}</div></div></div>
     ${svcCard}<div class="card"><b>Pending referral payouts</b>${refs.map(r=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between"><span class="pill">${esc(r.kind)}</span><span class="mono">${usd(r.commissionCents)}</span><button class="btn ghost" onclick="refPay(${r.id})">Mark paid</button></div>`).join('')||'<p style="color:var(--stone)">None pending.</p>'}</div>
     <div class="card"><b>Affiliates</b>${affs.map(a=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);justify-content:space-between"><span class="mono">${esc(a.code)}</span><span style="font-size:13px;color:var(--stone)">${esc(a.email||'')}${a.phone?' · '+esc(a.phone):''}${a.address?' · '+esc(a.address):''}</span><span class="pill">${esc(a.tier)} · ${esc(a.status)}${a.elite?' · <b style="color:var(--lime)">50% LIFE</b>':''}</span><span class="mono">${usd(a.earnedCents)}</span><span class="row">${a.elite?`<button class="btn danger" onclick="affElite(${a.id},0)">Revoke 50%</button>`:`<button class="btn ghost" onclick="affElite(${a.id},1)">Grant 50%</button>`}${a.status=='active'?`<button class="btn danger" onclick="affStatus(${a.id},'paused')">Pause</button>`:`<button class="btn ghost" onclick="affStatus(${a.id},'active')">Resume</button>`}</span></div>`).join('')||'<p style="color:var(--stone)">None yet.</p>'}</div>
     <div class="card"><b>Partner ideas</b>${ideaz.map(x=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(x.title)}</b> <span class="pill">${esc(x.status)}</span><div style="color:var(--stone);font-size:13px">${esc(x.body)}</div><div class="row" style="margin-top:6px">${['reviewing','shipped','declined'].map(s=>`<button class="btn ghost" onclick="ideaStatus(${x.id},'${s}')">${s}</button>`).join('')}</div></div>`).join('')||'<p style="color:var(--stone)">None yet.</p>'}</div>
@@ -602,6 +667,7 @@ async function admLoad(){
     <div class="card"><b>Logins &amp; IPs — every sign-in</b><div style="color:var(--stone);font-size:13px;margin-bottom:8px">${sess.length} sessions · IPs that already used a trial are flagged.</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--stone)"><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Email</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">IP address</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Plan</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Status</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Trial used</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Device</th><th style="padding:8px 10px;border-bottom:1px solid var(--line)">Signed in</th></tr></thead><tbody>${sess.map(s=>`<tr><td style="padding:8px 10px;border-bottom:1px solid var(--line)">${esc(s.email)}</td><td class="mono" style="padding:8px 10px;border-bottom:1px solid var(--line)">${esc(s.ip)}</td><td style="padding:8px 10px;border-bottom:1px solid var(--line)"><span class="pill">${esc(s.plan)}</span></td><td style="padding:8px 10px;border-bottom:1px solid var(--line)"><span class="pill">${esc(s.subStatus)}</span></td><td style="padding:8px 10px;border-bottom:1px solid var(--line)">${s.usedTrial?'⚠️ Yes':'No'}</td><td style="padding:8px 10px;border-bottom:1px solid var(--line);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.userAgent)}">${esc(s.userAgent.slice(0,60))}</td><td class="mono" style="padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px">${new Date(s.createdAt).toLocaleString()}</td></tr>`).join('')||'<tr><td colspan="7" style="padding:12px;color:var(--stone)">No sessions yet.</td></tr>'}</tbody></table></div></div>`;
   }catch(e){const d=el();if(d)d.innerHTML=`<div class="card"><b>Couldn't load admin data</b><p style="color:var(--stone)">${esc(e.message||'Owner access only.')}</p><div class="row" style="margin-top:10px"><button class="btn lime" onclick="admLoad()">Try again</button></div></div>`}
 }
+async function providerCtl(id,enabled){const capEl=document.getElementById('cap-'+id);const capCents=Math.round((parseFloat(capEl&&capEl.value)||0)*100);const r=await api('/api/admin/providers/'+id,{enabled:!!enabled,monthlyCapCents:capCents});toast(r.ok?'Provider updated':'Update failed');admLoad()}
 async function admSet(id,status){await fetch('/api/admin/leads/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status})});admLoad()}
 async function refPay(id){await fetch('/api/admin/referrals/'+id+'/pay',{method:'POST'});admLoad()}
 async function affStatus(id,status){await fetch('/api/admin/affiliates/'+id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status})});admLoad()}
@@ -728,9 +794,11 @@ async function pickPresetAvatar(i){
 /* ---------- boot ---------- */
 function render(){
   renderSide();
-  $('#main').innerHTML=({chat:vChat,funnels:vFunnels,videos:vVideos,studio:vStudio,tools:vTools,aff:vAff,bill:vBill,admin:vAdmin})[view]();
+  $('#main').innerHTML=({chat:vChat,projects:vProjects,memory:vMemory,funnels:vFunnels,videos:vVideos,studio:vStudio,tools:vTools,aff:vAff,bill:vBill,admin:vAdmin})[view]();
   document.querySelectorAll('#mnav button').forEach(b=>b.classList.toggle('on',(b.dataset.v=='aff'&&view=='aff')||(b.dataset.v=='home'&&view=='chat'&&!chatId)||(b.dataset.v=='chat'&&view=='chat'&&!!chatId)));
   if(view=='chat'){renderArtifact();const l=$('#chatlog');if(l)l.scrollTop=l.scrollHeight}
+  if(view=='projects'){projectsLoad();setTimeout(()=>{const f=document.getElementById('projFrame');if(f&&curProject)f.srcdoc=curProject.content},50)}
+  if(view=='memory')memoryLoad();
   if(view=='funnels')funLoad().then(()=>{const b=document.getElementById('funbody');if(b)b.innerHTML=funListHtml()});
   if(view=='videos')vidLoad();
   if(view=='studio')studioLoad();

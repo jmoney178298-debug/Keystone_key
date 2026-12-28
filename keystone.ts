@@ -11,7 +11,7 @@ import Stripe from "stripe";
 import crypto from "node:crypto";
 import { db, client } from "./db";
 import { auth, enabledSocialProviders } from "./auth";
-import { affiliates, aiSubscriptions, aiUsage, assistantConversations, assistantMessages, blgPosts, contentJobs, funnels, funnelLeads, ideas, integrationKeys, leads, lifetimeAccess, limitHits, mediaJobs, partnerAccess, prospects, referrals, setupFees, stripeEvents, subscriptions, trialIps, user, userSettings, videoJobs } from "./schema";
+import { affiliates, aiSubscriptions, aiUsage, assistantConversations, assistantMessages, blgPosts, contentJobs, funnels, funnelLeads, ideas, integrationKeys, leads, lifetimeAccess, limitHits, mediaJobs, partnerAccess, projects, prospects, providerUsage, snippets, referrals, setupFees, stripeEvents, subscriptions, trialIps, user, userSettings, videoJobs } from "./schema";
 import { blgConfigured, blgGetArticle, blgListArticles, blgSyncArticles, blgUpsertArticle } from "./blg";
 import { heygenConfigured, heygenGenerateVideo, heygenVideoStatus, heygenListAvatars } from "./heygen";
 import fs from "node:fs";
@@ -105,7 +105,7 @@ async function accessTier(userId: string, isAdmin: boolean): Promise<{ tier: str
     return { tier: s.status, plan: s.plan ?? "basic", full: true };
   return { tier: "free", plan: "free", full: false };
 }
-const ROUTER_MODES = ["auto", "fast", "deep", "research", "builder", "free"];
+const ROUTER_MODES = ["auto", "fast", "deep", "research", "builder", "free", "developer"];
 const normMode = (m: any) => ROUTER_MODES.includes(String(m || "").toLowerCase()) ? String(m).toLowerCase() : "auto";
 
 /* ---------------- billing ---------------- */
@@ -2301,6 +2301,50 @@ admin.patch("/leads/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+
+/** Owner dashboard (Feature 8): signups, usage, estimated cost, top
+ * requests, waitlist/demo leads, build requests, provider spend/switches. */
+admin.get("/dashboard", async (c) => {
+  const now = Date.now();
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const monthStart = new Date(dayStart.getFullYear(), dayStart.getMonth(), 1);
+  const count = async (q: string, ...args: any[]) => {
+    try { const r = await client.execute({ sql: q, args }); return Number((r.rows[0] as any)?.n ?? 0); } catch { return 0; }
+  };
+  const signups = {
+    total: await count("SELECT count(*) n FROM user"),
+    today: await count("SELECT count(*) n FROM user WHERE createdAt >= ?", dayStart.getTime()),
+    week: await count("SELECT count(*) n FROM user WHERE createdAt >= ?", now - 7 * 86400000),
+  };
+  const usageToday = await count("SELECT coalesce(sum(n),0) n FROM ai_usage WHERE day = ?", new Date().toISOString().slice(0, 10));
+  const costTodayCents = await count("SELECT coalesce(sum(cost_cents),0) n FROM provider_usage WHERE created_at >= ?", dayStart.getTime());
+  const costMonthCents = await count("SELECT coalesce(sum(cost_cents),0) n FROM provider_usage WHERE created_at >= ?", monthStart.getTime());
+  let topRequests: any[] = [];
+  try {
+    const r = await client.execute(`SELECT substr(content,1,80) q, count(*) n FROM assistant_messages WHERE role='user' GROUP BY lower(substr(content,1,80)) ORDER BY n DESC, max(id) DESC LIMIT 10`);
+    topRequests = (r.rows as any[]).map((x) => ({ request: x.q, count: Number(x.n) }));
+  } catch {}
+  let recentBuilds: any[] = [];
+  try {
+    const r = await client.execute("SELECT id, kind, title, status, created_at FROM projects ORDER BY id DESC LIMIT 10");
+    recentBuilds = r.rows as any[];
+  } catch {}
+  const { listProviderControls, AI_SERVICES } = await import("./integrations");
+  const controls = await listProviderControls();
+  const providers = controls.map((ctl) => ({ ...ctl, name: AI_SERVICES.find((x) => x.id === ctl.provider)?.name ?? ctl.provider }));
+  const [waitlist] = await db.select({ n: sql<number>`count(*)` }).from(leads).where(eq(leads.status, "new"));
+  return c.json({ signups, usageToday, costTodayCents, costMonthCents, costIsEstimate: true, topRequests, waitlist: waitlist.n, recentBuilds, providers });
+});
+admin.post("/providers/:id", async (c) => {
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  const { AI_SERVICES, setProviderControl } = await import("./integrations");
+  if (!AI_SERVICES.some((x) => x.id === id)) return c.json({ error: "Unknown provider." }, 404);
+  const cap = Math.max(0, Math.round(Number(body.monthlyCapCents) || 0));
+  await setProviderControl(id, body.enabled !== false, cap);
+  return c.json({ ok: true, provider: id, enabled: body.enabled !== false, monthlyCapCents: cap });
+});
+
 keystone.route("/api/admin", admin);
 
 
@@ -2562,7 +2606,7 @@ function anthropicFallbackWorthy(e: any): boolean {
  * erroring the whole turn. No tools run on this path — the note says so.
  * History is flattened to plain text; tool_result blocks are dropped.
  */
-async function freeBrainFallback(userId: string, history: Array<{ role: string; content: any }>, latest: string, opts?: { forceSearch?: boolean; freeOnly?: boolean; mode?: string }): Promise<{ reply: string; provider: string }> {
+async function freeBrainFallback(userId: string, history: Array<{ role: string; content: any }>, latest: string, opts?: { forceSearch?: boolean; freeOnly?: boolean; mode?: string }): Promise<{ reply: string; provider: string; sources: string[]; verified: boolean }> {
   const { freeFirstChat } = await import("./integrations");
   const aName = (await getSetting(userId, "assistant_name")) || "Assistant";
   const transcript = history
@@ -2571,17 +2615,25 @@ async function freeBrainFallback(userId: string, history: Array<{ role: string; 
     .map((m) => `${m.role === "assistant" ? aName : "User"}: ${String(m.content).slice(0, 1500)}`)
     .join("\n");
   let grounding = "";
+  let sources: string[] = [];
+  let searchTried = false;
   if (opts?.forceSearch || /\b(illegal|legal|law|penalt|fine|jail|prison|statute|arrest|ticket|permit|license|charge[ds]?|felony|misdemeanor|search|latest|news|score|weather|price|today|current)\b/i.test(latest)) {
     try {
       const { tavilySearch } = await import("./integrations");
-      const r = await tavilySearch(latest);
+      searchTried = true;
+      const r = await tavilySearch(latest, undefined, userId);
+      sources = (r?.citations || []).filter((u: string) => /^https?:\/\//.test(u)).slice(0, 6);
       if (r?.answer) grounding = `\n\nVERIFIED SEARCH RESULTS (answer ONLY from these for legal facts; cite sources; if they don't cover it, say you cannot verify):\n${String(r.answer).slice(0,3000)}\nSources: ${(r.citations||[]).join(", ")}`;
     } catch {}
   }
   const prompt = (transcript ? `Conversation so far:\n${transcript}\n\n` : "") + `User: ${latest}` + grounding;
   const { reply, provider } = await freeFirstChat(prompt,
-    `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results. Answer questions about legal and illegal topics with real information (law, penalties, risks, harm reduction, safer alternatives) without lecturing; never give instructions to murder, get away with murder, hurt people, make weapons, or step-by-step crime instructions. For legal questions never invent statute numbers/penalties; if you cannot verify, say so plainly. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`, { freeOnly: opts?.freeOnly });
-  return { reply, provider };
+    `You are ${aName}, the user's personal AI assistant inside the Javarez app: direct, warm, no fluff, never invent facts or results.${opts?.mode === "developer" ? " DEVELOPER MODE: code generation, explain/fix code, scaffolding and API docs. Always put code in fenced copyable blocks with the language name, explain briefly before/after, never invent API signatures — say when unsure." : ""} Answer questions about legal and illegal topics with real information (law, penalties, risks, harm reduction, safer alternatives) without lecturing; never give instructions to murder, get away with murder, hurt people, make weapons, or step-by-step crime instructions. For legal questions never invent statute numbers/penalties; if you cannot verify, say so plainly. Tools (funnels, images, voice, video, web) are unavailable this turn because the main AI service is down — if the user asked for an action, say plainly it could not run this turn and answer what you can in text.`, { freeOnly: opts?.freeOnly, userId, mode: opts?.mode });
+  const verified = sources.length > 0;
+  const finalReply = searchTried && !verified && !/cannot verify|can't verify|could not verify/i.test(reply)
+    ? reply + "\n\n⚠ I could not verify this with live sources just now — treat it as unverified and double-check anything important."
+    : reply;
+  return { reply: finalReply, provider, sources, verified };
 }
 
 const ASSISTANT_TOOLS: any[] = [
@@ -2647,10 +2699,10 @@ function htmlToText(html: string): string {
  * automated requests and its Instant Answer API returns nothing for general
  * queries — so a missing key on both returns a clear, actionable error
  * instead of a broken fallback. */
-export async function webSearch(query: string, timeRange?: string): Promise<any> {
+export async function webSearch(query: string, timeRange?: string, userId?: string): Promise<any> {
   const { tavilySearch, perplexitySearch } = await import("./integrations");
   try {
-    const res = await tavilySearch(query, timeRange);
+    const res = await tavilySearch(query, timeRange, userId);
     return { source: "tavily", answer: res.answer, citations: res.citations ?? [] };
   } catch (e: any) {
     // Fall back to Perplexity on ANY Tavily failure — not only a missing
@@ -2658,7 +2710,7 @@ export async function webSearch(query: string, timeRange?: string): Promise<any>
     // network error used to throw straight through and the fallback never
     // ran. If Perplexity fails too, name both providers in the error.
     try {
-      const res = await perplexitySearch(query);
+      const res = await perplexitySearch(query, userId);
       return { source: "perplexity", answer: res.answer, citations: res.citations ?? [] };
     } catch (e2: any) {
       throw new Error(`Web search failed on both providers. Tavily: ${String(e?.message || "").slice(0, 150)} Perplexity: ${String(e2?.message || "").slice(0, 150)}`);
@@ -2987,7 +3039,7 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
         if (!query) return { error: "Give me something to search for." };
         const timeRange = ["day", "week", "month", "year"].includes(String(input?.time_range || "")) ? String(input.time_range) : undefined;
         try {
-          return await webSearch(query, timeRange);
+          return await webSearch(query, timeRange, userId);
         } catch (e: any) { return { error: e?.message || "Web search failed." }; }
       }
       case "fetch_page": {
@@ -3002,6 +3054,209 @@ async function runAssistantTool(name: string, input: any, userId: string, isAdmi
     return { error: e?.message || "Tool failed." };
   }
 }
+
+
+/* ---------------- memory page + delete-my-data (Feature 6) ---------------- */
+async function memoryNotes(userId: string): Promise<string[]> {
+  return ((await getSetting(userId, "assistant_memory")) || "").split("\n").filter(Boolean);
+}
+keystone.get("/api/memory", requireUser, async (c) => {
+  const userId = c.get("user").id;
+  return c.json({
+    notes: await memoryNotes(userId),
+    profile: await getProfile(userId),
+    saved: "Chats, projects, snippets, memory notes, profile and settings are saved on the server so Javarez can pick up where you left off. Delete anything here anytime.",
+  });
+});
+keystone.post("/api/memory", requireUser, async (c) => {
+  const userId = c.get("user").id;
+  const body = await c.req.json().catch(() => ({}));
+  const note = clean(body.note, 300) || "";
+  if (!note) return c.json({ error: "Write what Javarez should remember." }, 400);
+  const notes = await memoryNotes(userId);
+  if (!notes.some((n) => n.toLowerCase() === note.toLowerCase())) notes.push(note);
+  await setSetting(userId, "assistant_memory", notes.slice(-30).join("\n"));
+  return c.json({ notes: await memoryNotes(userId) });
+});
+keystone.patch("/api/memory/:index", requireUser, async (c) => {
+  const userId = c.get("user").id;
+  const idx = Number(c.req.param("index"));
+  const body = await c.req.json().catch(() => ({}));
+  const note = clean(body.note, 300) || "";
+  const notes = await memoryNotes(userId);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= notes.length) return c.json({ error: "Memory not found." }, 404);
+  if (!note) return c.json({ error: "Memory cannot be empty — delete it instead." }, 400);
+  notes[idx] = note;
+  await setSetting(userId, "assistant_memory", notes.join("\n"));
+  return c.json({ notes });
+});
+keystone.delete("/api/memory/:index", requireUser, async (c) => {
+  const userId = c.get("user").id;
+  const idx = Number(c.req.param("index"));
+  const notes = await memoryNotes(userId);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= notes.length) return c.json({ error: "Memory not found." }, 404);
+  notes.splice(idx, 1);
+  await setSetting(userId, "assistant_memory", notes.join("\n"));
+  return c.json({ notes });
+});
+/** Delete-my-data: wipes user content (chats, projects, snippets, memory,
+ * settings, funnels/leads, prospects, media/video/content jobs, usage).
+ * Billing/subscription records stay for legal/tax reasons. Body must carry
+ * { confirm: "DELETE" }. Owner account itself is never deleted here. */
+keystone.post("/api/memory/delete-my-data", requireUser, async (c) => {
+  const userId = c.get("user").id;
+  const body = await c.req.json().catch(() => ({}));
+  if (body.confirm !== "DELETE") return c.json({ error: 'Type DELETE to confirm.' }, 400);
+  const convs = await db.select({ id: assistantConversations.id }).from(assistantConversations).where(eq(assistantConversations.userId, userId));
+  if (convs.length) await db.delete(assistantMessages).where(inArray(assistantMessages.conversationId, convs.map((x) => x.id)));
+  await db.delete(assistantConversations).where(eq(assistantConversations.userId, userId));
+  await db.delete(projects).where(eq(projects.userId, userId));
+  await db.delete(snippets).where(eq(snippets.userId, userId));
+  await db.delete(userSettings).where(eq(userSettings.userId, userId));
+  await db.delete(funnelLeads).where(eq(funnelLeads.userId, userId));
+  await db.delete(funnels).where(eq(funnels.userId, userId));
+  await db.delete(prospects).where(eq(prospects.userId, userId));
+  await db.delete(mediaJobs).where(eq(mediaJobs.userId, userId));
+  await db.delete(videoJobs).where(eq(videoJobs.userId, userId));
+  await db.delete(contentJobs).where(eq(contentJobs.userId, userId));
+  await db.delete(aiUsage).where(eq(aiUsage.userId, userId));
+  await db.delete(limitHits).where(eq(limitHits.userId, userId));
+  await db.delete(aiSubscriptions).where(eq(aiSubscriptions.userId, userId));
+  await db.delete(ideas).where(eq(ideas.userId, userId));
+  return c.json({ ok: true, deleted: "chats, projects, snippets, memory, settings, funnels, leads, prospects, media, usage", kept: "account + billing records (legal/tax)" });
+});
+
+/* ---------------- builder + project library (Feature 4) ---------------- */
+const PROJECT_KINDS = ["website", "funnel", "document", "app"];
+/** At most two clarifying questions, only when the request is thin. */
+function builderQuestions(kind: string, request: string): string[] {
+  const qs: string[] = [];
+  const r = request.toLowerCase();
+  if (request.trim().length < 60 || !/(for|who|audience|customer|client|business|shop|store|company)/.test(r))
+    qs.push(kind === "document" ? "Who is this for, and what should it make them do or understand?" : "Who is this for — what business, and who are the customers?");
+  if (!/(call|book|buy|sign|contact|quote|order|download|email|phone|goal)/.test(r))
+    qs.push("What is the one action you want visitors/readers to take?");
+  return qs.slice(0, 2);
+}
+async function generateProjectContent(userId: string, kind: string, request: string, answers: string[]): Promise<{ title: string; content: string; provider: string }> {
+  const { freeFirstChat } = await import("./integrations");
+  const brief = `Request: ${request}\n${answers.length ? "Answers: " + answers.join(" | ") : ""}`;
+  const system = kind === "website" || kind === "app"
+    ? "You build ONE complete self-contained HTML file (inline CSS/JS, Deep Teal Minimal: bg #0d1114, panel #14191d, text #e9edf0, accent #2dd4bf, dark text #04211d on teal). No external dependencies except Google Fonts. Return ONLY the HTML file, starting <!DOCTYPE html>. Honest copy only: no fake testimonials, stats, or guaranteed results."
+    : kind === "funnel"
+    ? "You write a complete sales funnel in markdown: ad copy (3 angles), landing page copy (headline, subhead, bullets, sections, CTA, form title), and 3 follow-up emails. Honest, specific, no fake testimonials/stats/guarantees."
+    : "You write a polished, ready-to-use document in markdown with clear headings. Honest and specific; no invented facts, testimonials, or statistics.";
+  const { reply, provider } = await freeFirstChat(brief, system, { userId, mode: "builder" });
+  let content = reply.trim().replace(/^```(?:html|markdown)?\n?/, "").replace(/\n?```$/, "").trim();
+  const titleMatch = content.match(/<title>([^<]{2,80})<\/title>/i) || content.match(/^#\s+(.{2,80})$/m);
+  return { title: (titleMatch?.[1] || request).trim().slice(0, 80), content: content.slice(0, 120000), provider };
+}
+keystone.post("/api/builder", requireUser, requireSub, async (c) => {
+  const userId = c.get("user").id;
+  const body = await c.req.json().catch(() => ({}));
+  const kind = PROJECT_KINDS.includes(body.kind) ? body.kind : "website";
+  const request = clean(body.request, 2000) || "";
+  if (!request) return c.json({ error: "Tell Javarez what to build." }, 400);
+  const answers = Array.isArray(body.answers) ? body.answers.map((a: any) => clean(a, 500) || "").filter(Boolean).slice(0, 2) : [];
+  if (!answers.length && body.skipQuestions !== true) {
+    const questions = builderQuestions(kind, request);
+    if (questions.length) return c.json({ needsAnswers: true, questions, kind });
+  }
+  const quota = await aiQuota(userId, c.get("isAdmin"));
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: true, upgrade: "/app/billing" }, 429);
+  try {
+    const built = await generateProjectContent(userId, kind, request, answers);
+    const [row] = await db.insert(projects).values({ userId, kind, title: built.title, prompt: request, content: built.content, status: "draft" }).returning();
+    return c.json({ project: row, provider: built.provider });
+  } catch (e: any) { return c.json({ error: e?.message || "Build failed. Try again." }, 502); }
+});
+keystone.get("/api/projects", requireUser, requireSub, async (c) => {
+  const rows = await db.select({ id: projects.id, kind: projects.kind, title: projects.title, status: projects.status, createdAt: projects.createdAt, updatedAt: projects.updatedAt })
+    .from(projects).where(eq(projects.userId, c.get("user").id)).orderBy(desc(projects.updatedAt)).limit(100);
+  return c.json(rows);
+});
+keystone.get("/api/projects/:id", requireUser, requireSub, async (c) => {
+  const [row] = await db.select().from(projects).where(and(eq(projects.id, Number(c.req.param("id"))), eq(projects.userId, c.get("user").id)));
+  if (!row) return c.json({ error: "Project not found." }, 404);
+  return c.json(row);
+});
+/** Plain-language edit: "make the header dark blue" -> full revised project. */
+keystone.post("/api/projects/:id/edit", requireUser, requireSub, async (c) => {
+  const userId = c.get("user").id;
+  const [row] = await db.select().from(projects).where(and(eq(projects.id, Number(c.req.param("id"))), eq(projects.userId, userId)));
+  if (!row) return c.json({ error: "Project not found." }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const instruction = clean(body.instruction, 1000) || "";
+  if (!instruction) return c.json({ error: "Say what to change, in plain words." }, 400);
+  const quota = await aiQuota(userId, c.get("isAdmin"));
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: true, upgrade: "/app/billing" }, 429);
+  try {
+    const { freeFirstChat } = await import("./integrations");
+    const { reply, provider } = await freeFirstChat(
+      `Current project (${row.kind}):\n${row.content.slice(0, 60000)}\n\nChange requested: ${instruction}\nReturn the FULL updated ${row.kind === "website" || row.kind === "app" ? "HTML file only" : "document only"}, nothing else.`,
+      "You revise projects exactly as asked, keeping everything else intact. Honest copy only.",
+      { userId, mode: "builder" });
+    const content = reply.trim().replace(/^```(?:html|markdown)?\n?/, "").replace(/\n?```$/, "").trim().slice(0, 120000);
+    if (!content) return c.json({ error: "Edit came back empty. Try again." }, 502);
+    const [updated] = await db.update(projects).set({ content, updatedAt: Date.now() }).where(eq(projects.id, row.id)).returning();
+    return c.json({ project: updated, provider });
+  } catch (e: any) { return c.json({ error: e?.message || "Edit failed. Try again." }, 502); }
+});
+keystone.patch("/api/projects/:id", requireUser, requireSub, async (c) => {
+  const userId = c.get("user").id;
+  const body = await c.req.json().catch(() => ({}));
+  const patch: any = { updatedAt: Date.now() };
+  if (body.title !== undefined) patch.title = clean(body.title, 80) || "Untitled";
+  if (["draft", "published"].includes(body.status)) patch.status = body.status;
+  const [row] = await db.update(projects).set(patch)
+    .where(and(eq(projects.id, Number(c.req.param("id"))), eq(projects.userId, userId))).returning();
+  if (!row) return c.json({ error: "Project not found." }, 404);
+  return c.json(row);
+});
+keystone.delete("/api/projects/:id", requireUser, requireSub, async (c) => {
+  await db.delete(projects).where(and(eq(projects.id, Number(c.req.param("id"))), eq(projects.userId, c.get("user").id)));
+  return c.json({ ok: true });
+});
+/** Export/publish: download the project file. */
+keystone.get("/api/projects/:id/export", requireUser, requireSub, async (c) => {
+  const [row] = await db.select().from(projects).where(and(eq(projects.id, Number(c.req.param("id"))), eq(projects.userId, c.get("user").id)));
+  if (!row) return c.json({ error: "Project not found." }, 404);
+  const isHtml = row.kind === "website" || row.kind === "app";
+  const fname = (row.title || "project").toLowerCase().replace(/\W+/g, "-").slice(0, 60) + (isHtml ? ".html" : ".md");
+  return new Response(row.content, { headers: { "Content-Type": isHtml ? "text/html" : "text/markdown", "Content-Disposition": `attachment; filename="${fname}"` } });
+});
+
+/* ---------------- developer snippets (Feature 5) ---------------- */
+keystone.get("/api/snippets", requireUser, async (c) =>
+  c.json(await db.select().from(snippets).where(eq(snippets.userId, c.get("user").id)).orderBy(desc(snippets.updatedAt)).limit(100)));
+keystone.post("/api/snippets", requireUser, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const code = typeof body.code === "string" ? body.code.slice(0, 60000) : "";
+  if (!code.trim()) return c.json({ error: "Nothing to save — paste or generate code first." }, 400);
+  const [row] = await db.insert(snippets).values({
+    userId: c.get("user").id,
+    title: clean(body.title, 80) || code.trim().split("\n")[0].slice(0, 60),
+    language: clean(body.language, 30) || "text",
+    code,
+  }).returning();
+  return c.json(row);
+});
+keystone.patch("/api/snippets/:id", requireUser, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const patch: any = { updatedAt: Date.now() };
+  if (body.title !== undefined) patch.title = clean(body.title, 80) || "Untitled";
+  if (body.language !== undefined) patch.language = clean(body.language, 30) || "text";
+  if (typeof body.code === "string" && body.code.trim()) patch.code = body.code.slice(0, 60000);
+  const [row] = await db.update(snippets).set(patch)
+    .where(and(eq(snippets.id, Number(c.req.param("id"))), eq(snippets.userId, c.get("user").id))).returning();
+  if (!row) return c.json({ error: "Snippet not found." }, 404);
+  return c.json(row);
+});
+keystone.delete("/api/snippets/:id", requireUser, async (c) => {
+  await db.delete(snippets).where(and(eq(snippets.id, Number(c.req.param("id"))), eq(snippets.userId, c.get("user").id)));
+  return c.json({ ok: true });
+});
+
 
 /** Chat with the all-in-one assistant. One AI request is charged per user turn.
  * Conversations persist server-side: pass conversationId to continue a thread,
@@ -3058,22 +3313,24 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
   const callAnthropic = async (msgs: any[]) => {
     const aName = await getSetting(user.id, "assistant_name") || "Assistant";
     const personality = await buildPersonality(user.id);
-    const sysPrompt = `Your name is ${aName}. The user named you this — always introduce yourself as ${aName} and sign off as ${aName} when natural.\n\n${ASSISTANT_SYSTEM}${personality}`;
+    const sysPrompt = `Your name is ${aName}. The user named you this — always introduce yourself as ${aName} and sign off as ${aName} when natural.\n\n${ASSISTANT_SYSTEM}${mode === "developer" ? "\n\nDEVELOPER MODE: code generation, explain/fix code, scaffolding, API docs. Code always in fenced copyable blocks with language name; brief explanation around it; never invent API signatures." : ""}${personality}`;
     return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
   };
 
   let toolsRan = false;
   try {
-    if (!access.full || ["fast", "free", "research"].includes(mode)) {
+    const { providerGate: gateChat } = await import("./integrations");
+    if (!access.full || ["fast", "free", "research"].includes(mode) || !(await gateChat("anthropic")).ok) {
       const fb = await freeBrainFallback(user.id, hist, userText, { forceSearch: mode === "research" || !access.full, freeOnly: mode === "free" || !access.full, mode });
       await db.insert(assistantMessages).values([
         { conversationId: conv.id, role: "user", content: userText },
         { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
       ]);
       await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
-      return c.json({ reply: fb.reply, conversationId: conv.id, provider: fb.provider, mode, tier: access.tier });
+      return c.json({ reply: fb.reply, conversationId: conv.id, provider: fb.provider, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
     }
     let data: any = await callAnthropic(messages);
+    const chatSources: string[] = [];
     for (let i = 0; i < 5; i++) {
       if (data.stop_reason !== "tool_use") break;
       const toolUses = (data.content ?? []).filter((b: any) => b.type === "tool_use");
@@ -3081,10 +3338,12 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
       const results = [];
       for (const tu of toolUses) {
         toolsRan = true;
+        const toolOut: any = await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"));
+        if (tu.name === "web_search" && Array.isArray(toolOut?.citations)) chatSources.push(...toolOut.citations);
         results.push({
           type: "tool_result",
           tool_use_id: tu.id,
-          content: JSON.stringify(await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"))).slice(0, 8000),
+          content: JSON.stringify(toolOut).slice(0, 8000),
         });
       }
       messages.push({ role: "assistant", content: data.content });
@@ -3100,7 +3359,8 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
     ]);
     await db.update(assistantConversations).set({ updatedAt: new Date() })
       .where(eq(assistantConversations.id, conv.id));
-    return c.json({ reply, conversationId: conv.id, provider: "anthropic", mode, tier: access.tier });
+    { const { logProviderUsage } = await import("./integrations"); await logProviderUsage(user.id, "anthropic", mode, "chat", userText.length, reply.length); }
+    return c.json({ reply, conversationId: conv.id, provider: "anthropic", mode, tier: access.tier, sources: [...new Set(chatSources)].slice(0, 6), verified: chatSources.length > 0 });
   } catch (e: any) {
     console.error("assistant failure", e?.status || "", e?.error || e?.message || e);
     // Free-first brain fallback: Claude down on credits/auth/rate and no
@@ -3115,7 +3375,7 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
           { conversationId: conv.id, role: "assistant", content: fb.reply.slice(0, 120000) },
         ]);
         await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, conv.id));
-        return c.json({ reply: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: conv.id, provider: fb.provider, fallback: true, mode, tier: access.tier });
+        return c.json({ reply: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: conv.id, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
       } catch (fe: any) {
         console.error("free brain fallback failure", fe?.message || fe);
         return c.json({ error: `${e?.error || "The assistant could not be reached."} Free fallback also failed: ${fe?.message || "no provider available"}` }, e?.status ?? 502);
@@ -3289,7 +3549,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
         if (!q.ok) throw { status: 429, error: q.error };
         const aName = await getSetting(user.id, "assistant_name") || "Assistant";
         const personality = await buildPersonality(user.id);
-        const sysPrompt = `Your name is ${aName}. The user named you this — refer to yourself as ${aName}.\n\n${AGENT_SYSTEM}${personality}`;
+        const sysPrompt = `Your name is ${aName}. The user named you this — refer to yourself as ${aName}.\n\n${AGENT_SYSTEM}${mode === "developer" ? "\n\nDEVELOPER MODE: code in fenced copyable blocks with language name; explain/fix/scaffold; never invent API signatures." : ""}${personality}`;
         return anthropicCall({ max_tokens: 4000, system: sysPrompt, tools: ASSISTANT_TOOLS, messages: msgs });
       };
 
@@ -3297,7 +3557,8 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
       try {
         send(browserViewEvent());
         send({ type: "step", text: "Understanding your goal" });
-        if (!access.full || ["fast", "free", "research"].includes(mode)) {
+        const { providerGate: gateAgent } = await import("./integrations");
+        if (!access.full || ["fast", "free", "research"].includes(mode) || !(await gateAgent("anthropic")).ok) {
           if (mode === "research" || !access.full) send({ type: "tool", text: "Searching the web", tool: "web_search", detail: goal.slice(0, 80), address: `search: ${goal.slice(0, 80)}` });
           const fb = await freeBrainFallback(user.id, hist, goal, { forceSearch: mode === "research" || !access.full, freeOnly: mode === "free" || !access.full, mode });
           if (mode === "research" || !access.full) send({ type: "tool_done", text: "Searching the web", tool: "web_search", ok: true });
@@ -3307,7 +3568,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
           ]);
           await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
           for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-          send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, mode, tier: access.tier });
+          send({ type: "done", text: fb.reply, conversationId: convIdOut, provider: fb.provider, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
           controller.close(); return;
         }
         const messages: any[] = [
@@ -3315,6 +3576,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
           { role: "user", content: `Goal: ${goal}` },
         ];
         let done = false;
+        const agentSources: string[] = [];
         let finalText = "";
         const mediaOut: string[] = [];
         for (let i = 0; i < 8 && !done; i++) {
@@ -3352,6 +3614,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
             send({ type: "tool", text: label, tool: tu.name, detail, address });
             toolsRan = true;
             const out: any = await runAssistantTool(tu.name, tu.input ?? {}, user.id, c.get("isAdmin"));
+            if (tu.name === "web_search" && Array.isArray(out?.citations)) agentSources.push(...out.citations);
             if (out && typeof out === "object") { if (out.imageUrl) mediaOut.push(`![Generated image](${out.imageUrl})`); if (out.audioUrl) mediaOut.push(`[▶ Listen to voiceover](${out.audioUrl.startsWith("http") ? out.audioUrl : APP_URL + out.audioUrl})`); }
             results.push({ type: "tool_result", tool_use_id: tu.id, content: JSON.stringify(out).slice(0, 8000) });
             send({ type: "tool_done", text: label, tool: tu.name, ok: !(out && typeof out === "object" && "error" in out && out.error) });
@@ -3384,7 +3647,8 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
         await db.update(assistantConversations).set({ updatedAt: new Date() })
           .where(eq(assistantConversations.id, convIdOut));
         for (const part of finalText.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-        send({ type: "done", text: finalText, conversationId: convIdOut, provider: "anthropic", mode, tier: access.tier });
+        { const { logProviderUsage } = await import("./integrations"); await logProviderUsage(user.id, "anthropic", mode, "chat", goal.length, finalText.length); }
+        send({ type: "done", text: finalText, conversationId: convIdOut, provider: "anthropic", mode, tier: access.tier, sources: [...new Set(agentSources)].slice(0, 6), verified: agentSources.length > 0 });
       } catch (e: any) {
         // Same free-first brain fallback as chat, only before any tool ran.
         if (!toolsRan && anthropicFallbackWorthy(e)) {
@@ -3414,7 +3678,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
             ]);
             await db.update(assistantConversations).set({ updatedAt: new Date() }).where(eq(assistantConversations.id, convIdOut));
             for (const part of fb.reply.match(/[\s\S]{1,240}/g) || []) send({ type: "delta", text: part });
-            send({ type: "done", text: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: convIdOut, provider: fb.provider, fallback: true, mode, tier: access.tier });
+            send({ type: "done", text: fb.reply + (mode === "deep" ? "\n\n_(Deep mode: stronger model unavailable right now, so a free provider answered.)_" : ""), conversationId: convIdOut, provider: fb.provider, fallback: true, mode, tier: access.tier, sources: fb.sources, verified: fb.verified });
           } catch (fe: any) {
             send({ type: "error", text: `${e?.error || "The agent hit a problem."} Free fallback also failed: ${fe?.message || "no provider available"}` });
           }

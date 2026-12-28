@@ -26,8 +26,9 @@ app reads price IDs from Render env (STRIPE_PRICE_*).
 Keys ONLY in Render → Environment (never code/browser/chat).
 Add/rotate there, save, redeploy, live-test one chat — "Connected"
 proves nothing. Free stack carries chat when paid credits end.
-Spend caps: set in each provider dashboard for now (in-app hard
-monthly cap is a later roadmap item).
+Spend caps: Admin → Providers — turn any provider on/off and set a
+hard monthly cap ($). Cap hit or off = Javarez falls back to free
+providers automatically. Dashboard cost is an estimate, not billing.
 
 ## Costs
 Render Starter always-on $7/month (free sleeps, ~22s cold start).
@@ -36,11 +37,17 @@ AI: free tiers first; paid only when you top up.
 ## Run / test
 `npm start` (env warnings print what's missing).
 Limit proof: `node tests/feature1-limit.test.mjs`.
+Features test: `node tests/features-next.test.mjs`.
 
-## Roadmap (owner approval each step)
-2 Look-it-up polish · 3 Router modes UI (done Dec 28) · 4 Builder flow ·
-5 Developer mode · 6 Memory page · 7 Free tier + usage (done Dec 28) ·
-8 Owner dashboard. Stores later: PWA first, then wrap;
+## Features 2/4/5/6/8 (Dec 28)
+Research answers show Sources + "could not verify" when live search
+fails. Builder & Projects: max 2 clarifying questions, preview,
+plain-words edits, export, project library. Developer mode chip +
+snippet library (💾 on code replies). Memory page: see/edit/delete
+notes + Delete my data. Admin dashboard: signups, usage, est. cost,
+top requests, waitlist, builds, provider spend/caps/switches.
+Suggested prompts are bold teal hooks, mode-aware.
+Stores later: PWA first, then wrap;
 Apple ~$99/yr, Google Play ~$25 once, 1–7 day review.
 
 ## Funnels

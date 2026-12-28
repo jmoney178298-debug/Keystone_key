@@ -352,3 +352,41 @@ export const aiSubscriptions = sqliteTable("ai_subscriptions", {
   status: text("status").notNull().default("active"), // active | canceled | expired
   createdAt: createdAt(),
 });
+
+export const projects = sqliteTable("projects", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: text("user_id").notNull(),
+  kind: text("kind").notNull().default("website"),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull().default(""),
+  content: text("content").notNull().default(""),
+  status: text("status").notNull().default("draft"),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at").notNull().$defaultFn(() => Date.now()),
+});
+export const snippets = sqliteTable("snippets", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: text("user_id").notNull(),
+  title: text("title").notNull(),
+  language: text("language").notNull().default("text"),
+  code: text("code").notNull(),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at").notNull().$defaultFn(() => Date.now()),
+});
+export const providerUsage = sqliteTable("provider_usage", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: text("user_id"),
+  provider: text("provider").notNull(),
+  mode: text("mode"),
+  kind: text("kind").notNull().default("chat"),
+  inputChars: integer("input_chars").notNull().default(0),
+  outputChars: integer("output_chars").notNull().default(0),
+  costCents: integer("cost_cents").notNull().default(0),
+  createdAt: createdAt(),
+});
+export const providerControls = sqliteTable("provider_controls", {
+  provider: text("provider").primaryKey(),
+  enabled: integer("enabled").notNull().default(1),
+  monthlyCapCents: integer("monthly_cap_cents").notNull().default(0),
+  updatedAt: integer("updated_at").notNull().$defaultFn(() => Date.now()),
+});
