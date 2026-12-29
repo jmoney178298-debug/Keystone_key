@@ -24,7 +24,7 @@ export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
     slug: "free",
     title: "Javarez — Free 25 messages a day, no card",
     meta: "Stop scrolling. Start building. Javarez AI assistant: 10 free messages a day, no card. $1.99 unlocks a 7-day full-site trial.",
-    kicker: "⚡ FREE 10 MESSAGES TODAY — NO CARD TO START",
+    kicker: "⚡ FREE 25 MESSAGES TODAY — NO CARD TO START",
     headline: "Stop scrolling. Start building.",
     subhead: "Javarez is the AI assistant that learns you — answers, research with sources, websites, funnels and content. Start free today, no card.",
     cta: "Start free — 25 messages a day",
