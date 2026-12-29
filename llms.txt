@@ -1,12 +1,12 @@
-# AIU
+# Javarez
 
-> This site offers detailed information about AIU: Amp It Up, an all-in-one AI assistant platform for building funnels, websites, apps, and managing leads. It includes pricing details, feature descriptions, and account management options.
+> This site offers detailed information about Javarez, an all-in-one AI assistant platform for building funnels, websites, apps, and managing leads. It includes pricing details, feature descriptions, and account management options.
 
-AIU is a comprehensive platform designed to automate and streamline online business tasks through AI-powered tools. It provides resources on how to build lead funnels, create websites and applications, and manage customer relationships—all with lifetime access for a single payment. The site also highlights partnership opportunities, referral programs, and demo offerings, making it a valuable resource for entrepreneurs and developers interested in AI-driven automation.
+Javarez is a comprehensive platform designed to automate and streamline online business tasks through AI-powered tools. It provides resources on how to build lead funnels, create websites and applications, and manage customer relationships—all with lifetime access for a single payment. The site also highlights partnership opportunities, referral programs, and demo offerings, making it a valuable resource for entrepreneurs and developers interested in AI-driven automation.
 
 ## Core Content
 
-[AIU: Amp It Up — Your all-in-one AI assistant](https://www.getaiu.online)
+[Javarez — Your all-in-one AI assistant](https://www.javarez.com)
 
 ### Features and Capabilities
 - Chat-based AI assistant for building funnels, websites, and apps
@@ -15,12 +15,13 @@ AIU is a comprehensive platform designed to automate and streamline online busin
 - Continuous updates included in lifetime plans
 
 ### Pricing Plans
-- **AIU Silver**: $25/month; 10 AI spokesperson videos/month, 5 studio generations/month, 5 leads/day
-- **AIU Gold**: $50/month; 100 AI requests/day, 50 AI spokesperson videos/month, 30 studio generations/month, 50 leads/day, full AI assistant
-- **AIU Platinum**: $75/month; unlimited AI requests, videos, studio generations and leads, plus a 1:1 setup call
-- Monthly plans start with a 7-day trial and a one-time $1.99 setup fee at signup
-- **AIU Lifetime**: $1,999; one-time payment for all features and updates
-- **AIU Partner**: $4,999/year; includes referral commissions and early access
+- **Javarez Free**: $0; 10 AI messages/day (chat + web research), no card required
+- **Javarez Silver**: $25/month; 50 AI messages/day, full AI assistant included, 10 AI spokesperson videos/month, 5 studio generations/month, 5 leads/day
+- **Javarez Gold**: $50/month; 100 AI messages/day, 50 AI spokesperson videos/month, 30 studio generations/month, 50 leads/day, full AI assistant
+- **Javarez Platinum**: $75/month; unlimited AI messages, videos, studio generations and leads, plus a 1:1 setup call
+- Monthly plans start with a $1.99 one-time setup fee for a 7-day full trial (kept if cancelled; first month charges day 7; card required for trial/paid only, never for Free)
+- **Javarez Lifetime**: $1,999; one-time payment, unlimited, all features and updates
+- **Javarez Partner**: $4,999/year; includes referral commissions and early access
 
 ### How It Works
 - Describe your project in plain words
@@ -35,7 +36,7 @@ AIU is a comprehensive platform designed to automate and streamline online busin
 ## Resources
 
 ### Articles & How-To Guides
-- Building Funnels with AIU
+- Building Funnels with Javarez
 - Creating Websites and Apps
 - Managing Leads and Follow-Ups
 - Partner and Referral Program Details
@@ -53,6 +54,6 @@ AIU is a comprehensive platform designed to automate and streamline online busin
 - Case studies
 
 ### Additional Tools
-- AIU app installation instructions
+- Javarez app installation instructions
 - FAQs about pricing, features, and support
 - Terms of service and privacy policy links

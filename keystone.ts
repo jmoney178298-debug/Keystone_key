@@ -1804,7 +1804,7 @@ ${video}
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
 <div class="sticky"><span>${escHtml(d.headline).slice(0, 60)}</span><a href="#leadform">${escHtml(d.cta || "Get started")}</a></div>
-<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building.</footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 10 messages a day, no card</a></footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1834,7 +1834,7 @@ footer{padding:22px 5vw;font-size:13px;color:#8b949e}
 <section id="leadform"><h2>${escHtml(d.formTitle || "Get your free quote")}</h2><p>Drop your details and we will be in touch fast.</p>
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
-<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building.</footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 10 messages a day, no card</a></footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1955,7 +1955,7 @@ ${adsenseSlot}
 ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;border-radius:12px;margin:0 0 24px">` : ""}
 <article>${p.contentHtml || `<pre style="white-space:pre-wrap">${escHtml(p.contentMarkdown || "")}</pre>`}</article>
 <hr style="margin:40px 0;border:none;border-top:1px solid #272e35">
-<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 10 messages today, $1.99 full trial</a></p>
+<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 10 messages a day, no card · $1.99 7-day full trial</a></p>
 </div></body></html>`);
 });
 
