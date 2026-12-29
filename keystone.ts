@@ -93,7 +93,7 @@ const requireSub: MiddlewareHandler<Env> = async (c, next) => {
   await next();
 };
 
-/** Access tier: trial/paid/partner/lifetime/owner = full per plan; unpaid = free (10/day chat+research). */
+/** Access tier: trial/paid/partner/lifetime/owner = full per plan; unpaid = free (25/day chat+research). */
 async function accessTier(userId: string, isAdmin: boolean): Promise<{ tier: string; plan: string; full: boolean }> {
   if (isAdmin) return { tier: "owner", plan: "lifetime", full: true };
   const [part] = await db.select().from(partnerAccess).where(eq(partnerAccess.userId, userId));
@@ -1805,7 +1805,7 @@ ${video}
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
 <div class="sticky"><span>${escHtml(d.headline).slice(0, 60)}</span><a href="#leadform">${escHtml(d.cta || "Get started")}</a></div>
-<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 10 messages a day, no card</a></footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 25 messages a day, no card</a></footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1835,7 +1835,7 @@ footer{padding:22px 5vw;font-size:13px;color:#8b949e}
 <section id="leadform"><h2>${escHtml(d.formTitle || "Get your free quote")}</h2><p>Drop your details and we will be in touch fast.</p>
 <form id="lf"><input name="name" required placeholder="Full name"><input name="email" required type="email" placeholder="Email"><input name="phone" placeholder="Phone (optional)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><input name="city" placeholder="City"><input name="state" placeholder="State"></div><button type="submit">${escHtml(d.cta || "Claim my free quote")}</button></form>
 <div class="ok" id="lok">Thanks — your request is in. We will reach out shortly.</div></section>
-<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 10 messages a day, no card</a></footer>
+<footer><img src="/pwa/logo.png" alt="Javarez" width="22" height="22" style="vertical-align:-6px"> Powered by <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="https://www.javarez.com" style="color:#2dd4bf">Try free — 25 messages a day, no card</a></footer>
 <script>document.getElementById('lf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d={};new FormData(f).forEach((v,k)=>d[k]=v);const r=await fetch('/api/funnels/${slug}/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){document.getElementById('lf').style.display='none';document.getElementById('lok').style.display='block'}else{const j=await r.json().catch(()=>({}));alert(j.error||'Something went wrong.')}});<\/script>
 </body></html>`;
 }
@@ -1965,7 +1965,7 @@ ${adsenseSlot}
 ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;border-radius:12px;margin:0 0 24px">` : ""}
 <article>${p.contentHtml || `<pre style="white-space:pre-wrap">${escHtml(p.contentMarkdown || "")}</pre>`}</article>
 <hr style="margin:40px 0;border:none;border-top:1px solid #272e35">
-<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 10 messages a day, no card · $1.99 7-day full trial</a></p>
+<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 25 messages a day, no card · $1.99 7-day full trial</a></p>
 </div></body></html>`);
 });
 
@@ -2360,7 +2360,7 @@ keystone.route("/api/admin", admin);
 
 /* ---------------- AI: all-in-one assistant + funnel generation (subscribers) ---------------- */
 
-const DAILY_LIMIT: Record<string, number> = { free: 10, basic: 50, pro: 100, proplus: -1, lifetime: -1 };
+const DAILY_LIMIT: Record<string, number> = { free: 25, basic: 200, pro: 500, proplus: -1, lifetime: -1 };
 const AI_MODEL = process.env.AI_MODEL ?? "claude-sonnet-5-5";
 /** Optional fallback model (Render env AI_MODEL_FALLBACK) tried once when
  * the primary model 404s (retired/unknown ID) or 529s (overloaded). */
@@ -2422,7 +2422,7 @@ const NO_HYPE = "Do not promise rankings, guaranteed results, lower ad costs, or
 async function aiQuota(userId: string, isAdmin: boolean): Promise<{ ok: boolean; error?: string }> {
   if (isAdmin) return { ok: true };
   const plan = (await accessTier(userId, isAdmin)).plan;
-  const limit = DAILY_LIMIT[plan] ?? 20;
+  const limit = DAILY_LIMIT[plan] ?? 25;
   if (limit < 0) return { ok: true }; // unlimited plan
   const day = new Date().toISOString().slice(0, 10);
   const [u] = await db.select().from(aiUsage).where(and(eq(aiUsage.userId, userId), eq(aiUsage.day, day)));
@@ -3282,7 +3282,7 @@ keystone.post("/api/assistant/chat", requireUser, async (c) => {
   // free-first brain fallback in the catch below can still answer.
   const mode = normMode(body.mode);
   const access = await accessTier(user.id, c.get("isAdmin"));
-  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (10/day).", upgrade: "/app/billing", limitHit: true }, 402);
+  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (25/day).", upgrade: "/app/billing", limitHit: true }, 402);
   const quota = await aiQuota(user.id, c.get("isAdmin"));
   if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, plan: quota.plan, limit: quota.limit, upgrade: "/app/billing" }, 429);
 
@@ -3532,7 +3532,7 @@ keystone.post("/api/assistant/agent", requireUser, async (c) => {
 
   const mode = normMode(body.mode);
   const access = await accessTier(user.id, c.get("isAdmin"));
-  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (10/day).", upgrade: "/app/billing", limitHit: true }, 402);
+  if (!access.full && mode === "builder") return c.json({ error: "Builder is part of full Javarez. Start the $1.99 7-day trial to unlock it — free includes chat + web research (25/day).", upgrade: "/app/billing", limitHit: true }, 402);
   const quota = await aiQuota(user.id, c.get("isAdmin"));
   if (!quota.ok) return c.json({ error: quota.error, limitHit: quota.limitHit, upgrade: "/app/billing" }, 429);
 
@@ -3710,7 +3710,7 @@ keystone.get("/api/assistant/limits", requireUser, async (c) => {
   const user = c.get("user");
   const access = await accessTier(user.id, c.get("isAdmin"));
   const plan = access.plan;
-  const limit = c.get("isAdmin") ? -1 : DAILY_LIMIT[plan] ?? 20;
+  const limit = c.get("isAdmin") ? -1 : DAILY_LIMIT[plan] ?? 25;
   const day = new Date().toISOString().slice(0, 10);
   const [u] = await db.select().from(aiUsage).where(and(eq(aiUsage.userId, user.id), eq(aiUsage.day, day)));
   return c.json({ plan, tier: access.tier, full: access.full, limit, used: u?.n ?? 0 });

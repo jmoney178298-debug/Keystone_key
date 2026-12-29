@@ -22,27 +22,27 @@ export interface HouseFunnel {
 export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
   free: {
     slug: "free",
-    title: "Javarez — Free 10 messages a day, no card",
+    title: "Javarez — Free 25 messages a day, no card",
     meta: "Stop scrolling. Start building. Javarez AI assistant: 10 free messages a day, no card. $1.99 unlocks a 7-day full-site trial.",
     kicker: "⚡ FREE 10 MESSAGES TODAY — NO CARD TO START",
     headline: "Stop scrolling. Start building.",
     subhead: "Javarez is the AI assistant that learns you — answers, research with sources, websites, funnels and content. Start free today, no card.",
-    cta: "Start free — 10 messages a day",
+    cta: "Start free — 25 messages a day",
     ctaHref: "/#login",
     bullets: [
-      "✓ 10 AI messages/day free — chat + web research, no card",
+      "✓ 25 AI messages/day free — chat + web research, no card",
       "✓ Research answers with numbered Sources",
       "✓ $1.99 = 7-day full-site trial (Builder, Projects, voice, images)",
-      "✓ Silver $25/mo · 50/day · Gold $50 · 100/day · Platinum $75 · unlimited",
+      "✓ Silver $25/mo · 200/day · Gold $50 · 500/day · Platinum $75 · unlimited",
     ],
     sections: [
-      { h: "Free means free", p: "The free tier needs no card and no trial. You get 10 AI messages a day for chat and web research. When you want the full site — Builder & Projects, Developer mode, voice and images — the $1.99 7-day trial unlocks everything." },
+      { h: "Free means free", p: "The free tier needs no card and no trial. You get 25 AI messages a day for chat and web research. When you want the full site — Builder & Projects, Developer mode, voice and images — the $1.99 7-day trial unlocks everything." },
       { h: "Honest trial terms", p: "The $1.99 is kept if you cancel, your first monthly charge lands on day 7, and an expired trial simply drops back to the free tier. No surprises, no lock-in." },
       { h: "Built by a hustler, for hustlers", p: "Javarez is Javier + Alvarez — built in Denver by the founder of ALK Customs. Turn an idea into money, build your website in minutes, find customers near you." },
     ],
     formTitle: "Get the free start link",
     formNote: "Drop your details and we'll send your start link + founding-tester updates.",
-    finePrint: "Free tier: 10 AI messages/day, chat + web research only. $1.99 7-day trial: full site, kept if cancelled, first month charged day 7. Silver $25/mo (50/day), Gold $50/mo (100/day), Platinum $75/mo (unlimited), Lifetime $1,999 (unlimited).",
+    finePrint: "Free tier: 25 AI messages/day, chat + web research only. $1.99 7-day trial: full site, kept if cancelled, first month charged day 7. Silver $25/mo (200/day), Gold $50/mo (500/day), Platinum $75/mo (unlimited), Lifetime $1,999 (unlimited).",
   },
   vanta: {
     slug: "vanta",
@@ -95,7 +95,7 @@ export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
   alk: {
     slug: "alk",
     title: "ALK Customs × Javarez — Wear it. Build with it.",
-    meta: "ALK Customs (Alvarez Ltronics Kingz Customs) gear plus Javarez AI. Shop the store, start free with 10 AI messages a day.",
+    meta: "ALK Customs (Alvarez Ltronics Kingz Customs) gear plus Javarez AI. Shop the store, start free with 25 AI messages a day.",
     kicker: "👑 ALK CUSTOMS × JAVAREZ",
     headline: "Wear the crown. Build the empire.",
     subhead: "ALK Customs is Alvarez Ltronics Kingz Customs — apparel, electronics and custom gear from Denver. Every order carries Javarez: your AI assistant, free to start.",
@@ -104,17 +104,17 @@ export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
     bullets: [
       "✓ ALK Customs gear — apparel, electronics, customs",
       "✓ Javarez link in every shipment",
-      "✓ Free 10 AI messages/day, no card",
+      "✓ Free 25 AI messages/day, no card",
       "✓ $1.99 7-day full-site Javarez trial",
     ],
     sections: [
       { h: "One family, two weapons", p: "The store puts the crown on your back. Javarez puts an AI team in your pocket — research, content, websites and funnels for your own hustle." },
-      { h: "Start free, upgrade when it pays", p: "Javarez free tier is 10 messages a day with no card. The $1.99 trial opens the full site for 7 days; Silver is $25/mo for 50 messages a day with the full assistant included." },
+      { h: "Start free, upgrade when it pays", p: "Javarez free tier is 25 messages a day with no card. The $1.99 trial opens the full site for 7 days; Silver is $25/mo for 200 messages a day with the full assistant included." },
       { h: "All sales final, unless we messed up", p: "ALK Customs returns: all sales final unless your item arrives damaged or wrong — then we make it right. Support: ltronicspowerhouse@currently.com." },
     ],
     formTitle: "Join the ALK × Javarez list",
     formNote: "Drops, discounts and your free Javarez start link — straight to your inbox.",
-    finePrint: "Store: www.ltronicspowerhouse.com. Javarez free tier 10 messages/day no card; $1.99 7-day full trial kept if cancelled, first month day 7. ALK Customs returns: all sales final unless damaged/wrong.",
+    finePrint: "Store: www.ltronicspowerhouse.com. Javarez free tier 25 messages/day no card; $1.99 7-day full trial kept if cancelled, first month day 7. ALK Customs returns: all sales final unless damaged/wrong.",
   },
 };
 
@@ -172,7 +172,7 @@ footer .fine{max-width:760px;margin:10px auto 0}
 <button type="submit">${esc(f.cta)}</button>
 <div class="err" id="lerr" role="alert"></div></form>
 <div class="ok" id="lok">✓ You're in. Watch your inbox — we'll be in touch shortly.</div></section>
-<footer><img src="/pwa/logo.png" alt="" width="22" height="22" style="vertical-align:-6px"> <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="/go/free" data-keep-utm>Try free — 10 messages a day, no card</a>
+<footer><img src="/pwa/logo.png" alt="" width="22" height="22" style="vertical-align:-6px"> <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="/go/free" data-keep-utm>Try free — 25 messages a day, no card</a>
 <p class="fine">${esc(f.finePrint)}</p></footer>
 <div class="sticky"><span>${esc(f.headline)}</span><a href="${esc(f.ctaHref)}" data-keep-utm>${esc(f.cta)}</a></div>
 <script>

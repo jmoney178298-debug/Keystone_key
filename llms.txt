@@ -15,9 +15,9 @@ Javarez is a comprehensive platform designed to automate and streamline online b
 - Continuous updates included in lifetime plans
 
 ### Pricing Plans
-- **Javarez Free**: $0; 10 AI messages/day (chat + web research), no card required
-- **Javarez Silver**: $25/month; 50 AI messages/day, full AI assistant included, 10 AI spokesperson videos/month, 5 studio generations/month, 5 leads/day
-- **Javarez Gold**: $50/month; 100 AI messages/day, 50 AI spokesperson videos/month, 30 studio generations/month, 50 leads/day, full AI assistant
+- **Javarez Free**: $0; 25 AI messages/day (chat + web research), no card required
+- **Javarez Silver**: $25/month; 200 AI messages/day, full AI assistant included, 10 AI spokesperson videos/month, 5 studio generations/month, 5 leads/day
+- **Javarez Gold**: $50/month; 500 AI messages/day, 50 AI spokesperson videos/month, 30 studio generations/month, 50 leads/day, full AI assistant
 - **Javarez Platinum**: $75/month; unlimited AI messages, videos, studio generations and leads, plus a 1:1 setup call
 - Monthly plans start with a $1.99 one-time setup fee for a 7-day full trial (kept if cancelled; first month charges day 7; card required for trial/paid only, never for Free)
 - **Javarez Lifetime**: $1,999; one-time payment, unlimited, all features and updates

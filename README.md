@@ -17,9 +17,9 @@ already-opened chats stay readable offline.
   Public: index.html. Gated: app.html at /app.
 
 ## Plans / daily limits (change, then redeploy)
-`keystone.ts`: DAILY_LIMIT = { free: 10, basic: 50, pro: 100, proplus: -1,
-lifetime: -1 } (-1 unlimited). Unpaid/free: 10/day chat+research only.
-$1.99 7-day trial and paid plans: full site per plan (Silver 50/day). Prices live in Stripe;
+`keystone.ts`: DAILY_LIMIT = { free: 25, basic: 200, pro: 500, proplus: -1,
+lifetime: -1 } (-1 unlimited). Unpaid/free: 25/day chat+research only.
+$1.99 7-day trial and paid plans: full site per plan (Silver 200/day). Prices live in Stripe;
 app reads price IDs from Render env (STRIPE_PRICE_*).
 
 ## Providers & keys (owner only)
