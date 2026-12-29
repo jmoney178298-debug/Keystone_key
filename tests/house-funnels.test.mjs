@@ -16,8 +16,8 @@ assert.match(hf,/data-keep-utm/,"UTM preserved on CTA links");
 // Deep Teal + shadow-3J logo + mobile
 for(const token of ["#0d1114","#14191d","#2dd4bf","#04211d","/pwa/logo.png","shadow 3","width=device-width",":focus-visible"])
   assert.ok(hf.includes(token),"token "+token);
-// Funnel 1: free10 / $1.99 honest terms
-assert.match(hf,/10 AI messages\/day free/); assert.match(hf,/\$1\.99/);
+// Funnel 1: free25 / $1.99 honest terms
+assert.match(hf,/25 AI messages\/day free/); assert.match(hf,/\$1\.99/);
 assert.match(hf,/kept if you cancel/i); assert.match(hf,/Silver \$25/);
 // Funnel 2: Vanta waitlist, NO unsigned perk/cash-load promises
 assert.match(hf,/Vanta Black/); assert.match(hf,/waitlist/i);

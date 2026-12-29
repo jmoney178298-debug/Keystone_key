@@ -23,5 +23,5 @@ assert.match(a,/Providers — spend, cap/);
 // tables + hooks + pricing preserved
 for(const t of ["projects","snippets","provider_usage","provider_controls"]) { assert.ok(d.includes(t),t); assert.ok(sc.includes(t),t); }
 assert.match(a,/Turn my idea into money/); assert.match(a,/chip hook/); assert.match(a,/HOOKS\[routerMode\]/);
-assert.match(k,/free: 10, basic: 50/);
+assert.match(k,/free: 25, basic: 200/);
 console.log("PASS features-next");
