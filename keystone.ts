@@ -17,6 +17,7 @@ import { heygenConfigured, heygenGenerateVideo, heygenVideoStatus, heygenListAva
 import fs from "node:fs";
 import path from "node:path";
 import { generateImage, leonardoConfigured, leonardoGenerateImage, openaiConfigured, removeBackground, textToSpeech } from "./media";
+import { HOUSE_FUNNELS, renderHouseFunnel } from "./house-funnels";
 
 /** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
  * Flux Schnell (cheap/fast) when OpenAI has no credits or fails. */
@@ -1888,6 +1889,15 @@ keystone.delete("/api/funnels/:id", requireUser, requireSub, async (c) => {
   await db.delete(funnelLeads).where(and(eq(funnelLeads.funnelId, id), eq(funnelLeads.userId, c.get("user").id)));
   await db.delete(funnels).where(and(eq(funnels.id, id), eq(funnels.userId, c.get("user").id)));
   return c.json({ ok: true });
+});
+
+/** House funnels (Javarez-owned): /go/free, /go/vanta, /go/affiliate, /go/alk.
+ *  Lead capture posts to the existing /api/leads (interest=funnel:<slug>). */
+keystone.get("/go/:slug", async (c) => {
+  const f = HOUSE_FUNNELS[c.req.param("slug")];
+  if (!f) return c.text("Not found", 404);
+  c.header("Cache-Control", "public, max-age=300");
+  return c.html(renderHouseFunnel(f));
 });
 
 /** Public funnel page. */
