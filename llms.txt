@@ -11,6 +11,7 @@ Javarez is a comprehensive platform designed to automate and streamline online b
 ### Features and Capabilities
 - Chat-based AI assistant for building funnels, websites, and apps
 - Lead capture, pipeline management, and instant lead alerts
+- MEO Marketing/SEO Engine at https://www.javarez.com/meo — keyword clusters, local SEO/Google Business checklist, title/meta/schema, 30-day content calendar, social posts, competitor gaps. Free preview; full plan on $1.99 trial/paid. No ranking/traffic guarantees.
 - Affiliate dashboard for tracking referrals
 - Continuous updates included in lifetime plans
 

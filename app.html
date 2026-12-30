@@ -164,7 +164,7 @@ const dshort=t=>{try{return new Date(t).toLocaleDateString(undefined,{month:'sho
 
 function renderSide(){
   const cl=(convos||[]).slice(0,60);
-  const SEC=[['home','🏠','Home'],['chat','💬','Chat'],['projects','🛠️','Builder & Projects'],['memory','🧠','Memory'],['funnels','🎯','Funnels & Leads'],['videos','🎬','Videos'],['studio','🎨','Studio'],['tools','🧰','AI Tools'],['aff','💸','Affiliates']];
+  const SEC=[['home','🏠','Home'],['chat','💬','Chat'],['projects','🛠️','Builder & Projects'],['memory','🧠','Memory'],['funnels','🎯','Funnels & Leads'],['meo','📈','MEO SEO Engine'],['videos','🎬','Videos'],['studio','🎨','Studio'],['tools','🧰','AI Tools'],['aff','💸','Affiliates']];
   const secHtml='<div class="secnav">'+SEC.map(([v,ic,l])=>{
     const on=(v=='home'&&view=='chat'&&!chatId)||(v=='chat'&&view=='chat'&&!!chatId)||view==v;
     return `<button class="nav ${on?'on':''}" onclick="${v=='home'?'goHome()':`setView('${v}')`}">${ic} ${l}</button>`;
@@ -189,7 +189,7 @@ window.addEventListener('pagehide',saveChatState);
 
 /* ---------- chat ---------- */
 const HOOKS={
- auto:[['💰','Turn my idea into money','Turn my idea into money — give me a real plan to sell it'],['🌐','Build my website in minutes','Build my website in minutes — ask me what my business is'],['📍','Find customers near me','Find customers near me — who should I target first?'],['✍️','Write posts that sell','Write posts that sell for my business'],['🤔','Answer anything — try me','Answer anything — try me with a hard question'],['🎯','Make my funnel today','Make my funnel today']],
+ auto:[['💰','Turn my idea into money','Turn my idea into money — give me a real plan to sell it'],['🌐','Build my website in minutes','Build my website in minutes — ask me what my business is'],['📍','Find customers near me','Find customers near me — who should I target first?'],['✍️','Write posts that sell','Write posts that sell for my business'],['🤔','Answer anything — try me','Answer anything — try me with a hard question'],['🎯','Make my funnel today','Make my funnel today'],['📈','MEO SEO plan','Build my MEO marketing/SEO plan — keywords, local SEO checklist, 30-day content calendar']],
  builder:[['🎯','Make my funnel today','Make my funnel today'],['🌐','Build my website in minutes','Build my website in minutes'],['💰','Turn my idea into money','Turn my idea into a sales funnel'],['📧','Emails that bring buyers back','Write follow-up emails that bring buyers back']],
  research:[['📍','Find customers near me','Research competitors near me and find customers I can win'],['🔎','Spy my competitors','Research my competitors — prices, offers, weaknesses'],['💸','What should I charge?','Research what businesses like mine charge']],
  developer:[['💻','Build me a tool','Build me a small tool in code'],['🐛','Fix my code','Fix my code — I will paste it next'],['⚡','Automate this for me','Write a script to automate a boring task']],
@@ -794,7 +794,7 @@ async function pickPresetAvatar(i){
 /* ---------- boot ---------- */
 function render(){
   renderSide();
-  $('#main').innerHTML=({chat:vChat,projects:vProjects,memory:vMemory,funnels:vFunnels,videos:vVideos,studio:vStudio,tools:vTools,aff:vAff,bill:vBill,admin:vAdmin})[view]();
+  $('#main').innerHTML=({chat:vChat,projects:vProjects,memory:vMemory,funnels:vFunnels,meo:()=>{location.href='/meo';return '<div class="fade"><h1>MEO</h1><p class="sub">Opening MEO Marketing/SEO Engine…</p></div>'},videos:vVideos,studio:vStudio,tools:vTools,aff:vAff,bill:vBill,admin:vAdmin})[view]();
   document.querySelectorAll('#mnav button').forEach(b=>b.classList.toggle('on',(b.dataset.v=='aff'&&view=='aff')||(b.dataset.v=='home'&&view=='chat'&&!chatId)||(b.dataset.v=='chat'&&view=='chat'&&!!chatId)));
   if(view=='chat'){renderArtifact();const l=$('#chatlog');if(l)l.scrollTop=l.scrollHeight}
   if(view=='projects'){projectsLoad();setTimeout(()=>{const f=document.getElementById('projFrame');if(f&&curProject)f.srcdoc=curProject.content},50)}

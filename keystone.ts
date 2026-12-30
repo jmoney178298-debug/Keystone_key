@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateImage, leonardoConfigured, leonardoGenerateImage, openaiConfigured, removeBackground, textToSpeech } from "./media";
 import { HOUSE_FUNNELS, renderHouseFunnel } from "./house-funnels";
+import { buildMeoPlan, cleanMeoInput, meoPreview, renderMeoPage } from "./meo";
 
 /** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
  * Flux Schnell (cheap/fast) when OpenAI has no credits or fails. */
@@ -1900,6 +1901,39 @@ keystone.get("/go/:slug", async (c) => {
   return c.html(renderHouseFunnel(f));
 });
 
+/** MEO — Marketing/SEO Engine: public page, signed-in generate.
+ * Free = teaser preview; trial/paid/partner/lifetime/owner = full plan
+ * (+ best-effort free-router AI polish + Tavily competitor notes).
+ * Counts 1 against daily AI quota, checked before any provider call. */
+keystone.get("/meo", (c) => { c.header("Cache-Control", "public, max-age=300"); return c.html(renderMeoPage()); });
+keystone.post("/api/meo/generate", requireUser, async (c) => {
+  const input = cleanMeoInput(await c.req.json().catch(() => ({})));
+  if (!input) return c.json({ error: "Business name and city are required." }, 400);
+  const user = c.get("user"), isAdmin = c.get("isAdmin");
+  const quota = await aiQuota(user.id, isAdmin);
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: (quota as any).limitHit, upgrade: "/go/free" }, 429);
+  const access = await accessTier(user.id, isAdmin);
+  const plan: any = buildMeoPlan(input);
+  if (!access.full) return c.json({ preview: true, tier: access.tier, plan: meoPreview(plan) });
+  let provider: string | undefined;
+  try {
+    const { freeFirstChat } = await import("./integrations");
+    const polish = freeFirstChat(
+      `Business: ${input.business} (${input.industry || input.business}) in ${input.city}. Site: ${input.site || "none"}. Goal: ${input.goal}. Competitors: ${input.competitors || "unknown"}. Write 3 extra social posts and 3 competitor-gap actions specific to this business. Honest copy only: no invented reviews, stats, rankings or guaranteed results.`,
+      "You are MEO, Javarez's marketing/SEO engine. Short, punchy, specific. No hype, no ranking/traffic promises.",
+      { freeOnly: true, userId: user.id });
+    const r: any = await Promise.race([polish, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 25000))]);
+    if (r?.reply) { plan.aiNotes = String(r.reply).slice(0, 4000); provider = r.provider; }
+  } catch { /* template plan stands on its own when providers are out */ }
+  try {
+    const s: any = await Promise.race([webSearch(`best ${input.industry || input.business} in ${input.city} competitors reviews`, undefined, user.id),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000))]);
+    if (s?.answer) plan.competitorNotes = String(s.answer).slice(0, 1500);
+    if (s?.citations?.length) plan.sources = s.citations.slice(0, 5);
+  } catch { /* competitor checklist still ships without live search */ }
+  return c.json({ preview: false, tier: access.tier, provider, plan });
+});
+
 /** Public funnel page. */
 keystone.get("/f/:slug", async (c) => {
   const [f] = await db.select().from(funnels).where(eq(funnels.slug, c.req.param("slug")));
@@ -1939,7 +1973,7 @@ keystone.get("/blog", async (c) => {
 <body style="margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:900px;margin:0 auto;padding:48px 20px">
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img src="/pwa/logo.png" alt="Javarez" width="44" height="44"><span style="font:800 26px system-ui">JAVARE<span style="color:#2dd4bf">Z</span></span></div><h1 style="font-size:32px;margin:0 0 8px">⚡ Blog</h1>
-<p style="color:#8b949e;margin:0 0 28px">Guides on SEO, funnels and growing with AI.</p>
+<p style="color:#8b949e;margin:0 0 28px">Guides on SEO, funnels and growing with AI. <a href="/meo" style="color:#2dd4bf">📈 Try MEO, the free-preview Marketing/SEO Engine</a></p>
 ${adsenseSlot}
 <div style="display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${cards || "<p>No articles yet.</p>"}</div>
 <p style="margin-top:32px"><a href="/" style="color:#2dd4bf">← Back to Javarez</a></p></div></body></html>`);
@@ -1965,7 +1999,7 @@ ${adsenseSlot}
 ${p.heroImageUrl ? `<img src="${p.heroImageUrl}" alt="" style="width:100%;border-radius:12px;margin:0 0 24px">` : ""}
 <article>${p.contentHtml || `<pre style="white-space:pre-wrap">${escHtml(p.contentMarkdown || "")}</pre>`}</article>
 <hr style="margin:40px 0;border:none;border-top:1px solid #272e35">
-<p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 25 messages a day, no card · $1.99 7-day full trial</a></p>
+<p><a href="/meo" style="color:#2dd4bf">📈 MEO Marketing/SEO Engine — free preview plan for your business + city</a></p><p><a href="/" style="color:#2dd4bf">⚡ Try Javarez free — 25 messages a day, no card · $1.99 7-day full trial</a></p>
 </div></body></html>`);
 });
 

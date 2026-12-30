@@ -50,6 +50,9 @@ Suggested prompts are bold teal hooks, mode-aware.
 Stores later: PWA first, then wrap;
 Apple ~$99/yr, Google Play ~$25 once, 1–7 day review.
 
+## MEO Marketing/SEO Engine
+`/meo` page + `POST /api/meo/generate` (signed-in, counts 1/day-quota). Free = teaser preview; trial/paid = full plan + free-router AI polish + Tavily competitor notes (best-effort, template core works with zero credits). No ranking/traffic promises.
+
 ## Funnels
 App > Funnels: industry in, lead-capture page out; publish for
 /f/your-slug; opt-ins land in leads pool. Lead caps/day:

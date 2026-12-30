@@ -89,6 +89,7 @@ app.get("/sitemap.xml", async (c) => {
   // Dynamic sitemap: homepage + every synced blog post.
   let urls = `  <url><loc>https://www.javarez.com/</loc><lastmod>2026-12-08</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
   urls += `  <url><loc>https://www.javarez.com/blog</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
+  urls += `  <url><loc>https://www.javarez.com/meo</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
   for (const slug of ["free", "vanta", "affiliate", "alk"]) urls += `  <url><loc>https://www.javarez.com/go/${slug}</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
   try {
     const { db } = await import("./db");
