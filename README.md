@@ -53,6 +53,9 @@ Apple ~$99/yr, Google Play ~$25 once, 1–7 day review.
 ## MEO Marketing/SEO Engine
 `/meo` page + `POST /api/meo/generate` (signed-in, counts 1/day-quota). Free = teaser preview; trial/paid = full plan + free-router AI polish + Tavily competitor notes (best-effort, template core works with zero credits). No ranking/traffic promises.
 
+## AI Team
+`/team` page + `POST /api/team/generate` (signed-in, counts 1/day-quota). 7 original employees: Nova inbox, Blaze social, Scout leads, Sage blog/SEO, Echo phone scripts, Shield legal drafts, Forge website. Free = template preview; trial/paid = free-router AI-polished work. Drafts only, nothing auto-sends; Shield is not a lawyer.
+
 ## Funnels
 App > Funnels: industry in, lead-capture page out; publish for
 /f/your-slug; opt-ins land in leads pool. Lead caps/day:

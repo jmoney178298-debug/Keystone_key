@@ -19,6 +19,7 @@ import path from "node:path";
 import { generateImage, leonardoConfigured, leonardoGenerateImage, openaiConfigured, removeBackground, textToSpeech } from "./media";
 import { HOUSE_FUNNELS, renderHouseFunnel } from "./house-funnels";
 import { buildMeoPlan, cleanMeoInput, meoPreview, renderMeoPage } from "./meo";
+import { buildTeamWork, cleanTeamInput, renderTeamPage } from "./team";
 import { GOJI_VISITOR_SNIPPET, withGojiVisitorSnippet } from "./analytics";
 
 /** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
@@ -1933,6 +1934,32 @@ keystone.post("/api/meo/generate", requireUser, async (c) => {
     if (s?.citations?.length) plan.sources = s.citations.slice(0, 5);
   } catch { /* competitor checklist still ships without live search */ }
   return c.json({ preview: false, tier: access.tier, provider, plan });
+});
+
+/** AI Team — 7 original employees. Free = template preview; full =
+ * free-router AI-polished work. Counts 1 against daily quota, checked
+ * before any provider call. Drafts only: nothing auto-sends. */
+keystone.get("/team", (c) => { c.header("Cache-Control", "public, max-age=300"); return c.html(renderTeamPage()); });
+keystone.post("/api/team/generate", requireUser, async (c) => {
+  const input = cleanTeamInput(await c.req.json().catch(() => ({})));
+  if (!input) return c.json({ error: "Pick an employee, business name and task." }, 400);
+  const user = c.get("user"), isAdmin = c.get("isAdmin");
+  const quota = await aiQuota(user.id, isAdmin);
+  if (!quota.ok) return c.json({ error: quota.error, limitHit: (quota as any).limitHit, upgrade: "/go/free" }, 429);
+  const access = await accessTier(user.id, isAdmin);
+  const work: any = buildTeamWork(input);
+  if (!access.full) return c.json({ preview: true, tier: access.tier, work });
+  let provider: string | undefined;
+  try {
+    const { freeFirstChat } = await import("./integrations");
+    const polish = freeFirstChat(
+      `You are ${work.employee.name}, Javarez's ${work.employee.role} employee. Business: ${input.business} (${input.industry || input.business}) in ${input.city}. Task: ${input.task}. Produce the finished work for this task: specific, ready to copy/send after owner approval. Honest only: no invented reviews, stats or guaranteed results. Legal = draft + attorney-review note.`,
+      "Short, punchy, specific. No hype, no promises.",
+      { freeOnly: true, userId: user.id });
+    const r: any = await Promise.race([polish, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 25000))]);
+    if (r?.reply) { work.aiNotes = String(r.reply).slice(0, 4000); provider = r.provider; }
+  } catch { /* template work stands on its own when providers are out */ }
+  return c.json({ preview: false, tier: access.tier, provider, work });
 });
 
 /** Public funnel page. */

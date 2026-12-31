@@ -174,7 +174,7 @@ footer .fine{max-width:760px;margin:10px auto 0}
 <button type="submit">${esc(f.cta)}</button>
 <div class="err" id="lerr" role="alert"></div></form>
 <div class="ok" id="lok">✓ You're in. Watch your inbox — we'll be in touch shortly.</div></section>
-<footer><img src="/pwa/logo.png" alt="" width="22" height="22" style="vertical-align:-6px"> <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="/go/free" data-keep-utm>Try free — 25 messages a day, no card</a> · <a href="/meo">📈 MEO SEO Engine (free preview)</a>
+<footer><img src="/pwa/logo.png" alt="" width="22" height="22" style="vertical-align:-6px"> <b>JAVARE<span style="color:#2dd4bf">Z</span></b> ⚡ Stop scrolling. Start building. · <a href="/go/free" data-keep-utm>Try free — 25 messages a day, no card</a> · <a href="/meo">📈 MEO SEO Engine (free preview)</a> · <a href="/team">👑 AI Team</a>
 <p class="fine">${esc(f.finePrint)}</p></footer>
 <div class="sticky"><span>${esc(f.headline)}</span><a href="${esc(f.ctaHref)}" data-keep-utm>${esc(f.cta)}</a></div>
 <script>
