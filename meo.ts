@@ -1,3 +1,5 @@
+import { GOJI_VISITOR_SNIPPET } from "./analytics";
+
 /* MEO — Marketing/SEO Engine (Dec 30, 2026).
  * Deterministic core (works with zero AI credits) + optional AI enrichment
  * added by the endpoint. No rankings/traffic promises, ever: this produces
@@ -105,7 +107,7 @@ button{background:var(--teal);color:#04211d;border:0;border-radius:10px;padding:
 a{color:var(--blue)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 ul{margin:6px 0;padding-left:20px}li{margin:4px 0}.mut{color:var(--mut)}pre{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-size:13px}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin:2px;font-size:13.5px;background:var(--soft)}
-.lock{border:1px solid var(--teal);border-radius:14px;padding:18px;margin:18px 0}.err{color:#FF6B6B}</style></head>
+.lock{border:1px solid var(--teal);border-radius:14px;padding:18px;margin:18px 0}.err{color:#FF6B6B}</style>${GOJI_VISITOR_SNIPPET}</head>
 <body><div class="wrap">
 <header><img src="/pwa/logo.png" alt="Javarez crowned J logo with shadow 3"><b style="font-size:24px">JAVARE<span style="color:var(--teal)">Z</span></b><span class="mut">· <a href="/">javarez.com</a> · <a href="/blog">Blog</a> · <a href="/go/free">Try free</a></span></header>
 <h1>📈 MEO — Marketing/SEO Engine</h1>

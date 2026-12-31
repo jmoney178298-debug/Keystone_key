@@ -1,3 +1,5 @@
+import { GOJI_VISITOR_SNIPPET } from "./analytics";
+
 /* House funnels: Javarez-owned acquisition pages (Dec 29, 2026).
    Rendered by keystone at /go/:slug. Lead capture reuses POST /api/leads
    (interest = "funnel:<slug>", UTMs + phone packed into message).
@@ -159,7 +161,7 @@ footer .fine{max-width:760px;margin:10px auto 0}
 .sticky{position:fixed;bottom:0;left:0;right:0;background:rgba(10,14,17,.96);border-top:1px solid #272e35;padding:12px 5vw;display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:50}
 .sticky span{font-weight:700;font-size:15px}.sticky a{background:#2dd4bf;color:#04211d;padding:11px 24px;border-radius:999px;text-decoration:none;font-weight:800;font-size:15px;white-space:nowrap}
 @media(max-width:560px){.sticky span{display:none}.sticky a{flex:1;text-align:center}}
-</style></head><body>
+</style>${GOJI_VISITOR_SNIPPET}</head><body>
 <header class="top"><img src="/pwa/logo.png" alt="Javarez crowned J logo with shadow 3"><b>JAVARE<span>Z</span></b><a href="/" data-keep-utm>javarez.com</a></header>
 <div class="h"><div class="kicker">${esc(f.kicker)}</div><h1>${esc(f.headline)}</h1><p>${esc(f.subhead)}</p>
 <a class="b" href="${esc(f.ctaHref)}" data-keep-utm>${esc(f.cta)}</a></div>

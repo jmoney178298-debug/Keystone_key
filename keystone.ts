@@ -19,6 +19,7 @@ import path from "node:path";
 import { generateImage, leonardoConfigured, leonardoGenerateImage, openaiConfigured, removeBackground, textToSpeech } from "./media";
 import { HOUSE_FUNNELS, renderHouseFunnel } from "./house-funnels";
 import { buildMeoPlan, cleanMeoInput, meoPreview, renderMeoPage } from "./meo";
+import { GOJI_VISITOR_SNIPPET, withGojiVisitorSnippet } from "./analytics";
 
 /** Image generation with fallback: OpenAI gpt-image-1 first, then Replicate
  * Flux Schnell (cheap/fast) when OpenAI has no credits or fails. */
@@ -1941,7 +1942,7 @@ keystone.get("/f/:slug", async (c) => {
   c.header("Cache-Control", "no-store");
   // Count the view (best effort; never blocks the page).
   db.update(funnels).set({ views: sql`${funnels.views} + 1` }).where(eq(funnels.id, f.id)).catch(() => {});
-  return c.html(f.html);
+  return c.html(withGojiVisitorSnippet(f.html));
 });
 
 /** Owner-only preview of a draft funnel (the public URL 404s drafts). */
@@ -1969,7 +1970,7 @@ keystone.get("/blog", async (c) => {
   return c.html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Blog — Javarez</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="SEO and marketing guides from Javarez.">
-<link rel="canonical" href="https://www.javarez.com/blog"><link rel="icon" type="image/png" href="/pwa/icon-192.png">${adsenseScript}</head>
+<link rel="canonical" href="https://www.javarez.com/blog"><link rel="icon" type="image/png" href="/pwa/icon-192.png">${adsenseScript}${GOJI_VISITOR_SNIPPET}</head>
 <body style="margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:900px;margin:0 auto;padding:48px 20px">
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><img src="/pwa/logo.png" alt="Javarez" width="44" height="44"><span style="font:800 26px system-ui">JAVARE<span style="color:#2dd4bf">Z</span></span></div><h1 style="font-size:32px;margin:0 0 8px">⚡ Blog</h1>
@@ -1989,7 +1990,7 @@ keystone.get("/blog/:slug", async (c) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${p.metaDescription ? `<meta name="description" content="${escHtml(p.metaDescription)}">` : ""}
 <link rel="canonical" href="https://www.javarez.com/blog/${p.slug}"><link rel="icon" type="image/png" href="/pwa/icon-192.png">
-${ld}${adsenseScript}</head>
+${ld}${adsenseScript}${GOJI_VISITOR_SNIPPET}</head>
 <body style="margin:0;font:500 17px/1.7 system-ui,sans-serif;background:#0d1114;color:#e9edf0">
 <div style="max-width:720px;margin:0 auto;padding:48px 20px">
 <p><a href="/blog" style="color:#2dd4bf;text-decoration:none;display:flex;align-items:center;gap:8px"><img src="/pwa/logo.png" alt="Javarez" width="34" height="34">← Javarez Blog</a></p>
