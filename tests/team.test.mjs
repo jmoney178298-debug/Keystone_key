@@ -1,0 +1,12 @@
+import assert from "node:assert"; import fs from "node:fs";
+const read=f=>fs.readFileSync(new URL("../"+f,import.meta.url),"utf8");
+const team=read("team.ts"),k=read("keystone.ts"),idx=read("index.ts"),land=read("index.html"),app=read("app.html"),hf=read("house-funnels.ts"),llms=read("llms.txt");
+assert.match(k,/keystone\.get\("\/team"/); assert.match(k,/keystone\.post\("\/api\/team\/generate", requireUser/);
+assert.ok(k.indexOf('"/api/team/generate"')<k.indexOf("buildTeamWork(input)"),"route before work");
+assert.ok(k.indexOf("aiQuota(user.id, isAdmin)",k.indexOf("/api/team/generate"))<k.indexOf("freeFirstChat(",k.indexOf("/api/team/generate")),"quota before provider");
+for(const n of ["Nova","Blaze","Scout","Sage","Echo","Shield","Forge"]) assert.ok(team.includes(n),n);
+for(const bad of ["Marblism","Eva","Sonny","Stan","Penny","Rachel","Linda","Walter"]) assert.ok(!team.includes(bad),"no copy "+bad);
+for(const s of ["Inbox","Social","Leads","Blog","Phone","Legal","Website","Not a lawyer","Nothing auto-sends","25 AI messages/day","$1.99","#0d1114","#2dd4bf","#04211d",":focus-visible","shadow 3"]) assert.ok(team.includes(s),s);
+assert.ok(idx.includes("/team"),"sitemap"); assert.ok(land.includes('href="/team"'),"landing");
+assert.ok(app.includes("AI Team"),"app"); assert.ok(hf.includes('href="/team"'),"funnels"); assert.ok(llms.includes("/team"),"llms");
+console.log("PASS team");
