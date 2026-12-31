@@ -25,7 +25,7 @@ export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
   free: {
     slug: "free",
     title: "Javarez — Free 25 messages a day, no card",
-    meta: "Stop scrolling. Start building. Javarez AI assistant: 10 free messages a day, no card. $1.99 unlocks a 7-day full-site trial.",
+    meta: "Stop scrolling. Start building. Javarez AI assistant: 25 free messages a day, no card. $1.99 unlocks a 7-day full-site trial.",
     kicker: "⚡ FREE 25 MESSAGES TODAY — NO CARD TO START",
     headline: "Stop scrolling. Start building.",
     subhead: "Javarez is the AI assistant that learns you — answers, research with sources, websites, funnels and content. Start free today, no card.",
@@ -60,11 +60,12 @@ export const HOUSE_FUNNELS: Record<string, HouseFunnel> = {
       "✓ Free for Lifetime, Partner — and the founder, card 001",
       "✓ Every Javarez tier can qualify for a metal card",
       "✓ Concierge + perks network being built in phases",
+      "⚠ Not a payment card today — waitlist/prestige only until sponsor bank signs",
     ],
     sections: [
-      { h: "Prestige first, perks stacked", p: "Vanta Black is modeled on the great invite-only black cards: status, concierge, access. We are signing lounge, hotel, travel and local partners in phases — benefits are announced only when a partner is signed, never promised early." },
+      { h: "Prestige first, perks as partners sign", p: "Vanta Black is modeled on the great invite-only black cards: status, concierge, access. We are signing lounge, hotel, travel and local partners in phases — benefits are announced only when a partner is signed, never promised early." },
       { h: "How you get one", p: "Lifetime ($1,999) and Partner ($4,999/yr) members receive Vanta Black free. Top Platinum members and affiliates may earn an invite as cohorts open. Everyone else: this waitlist is the door." },
-      { h: "Straight talk", p: "The money card program (spend, payouts to card, retail cash-load) launches only with our sponsor-bank partner. Until then Vanta is a waitlist and prestige program — no cash-load, hotel, jet or discount access is promised today." },
+      { h: "Straight talk", p: "Vanta Black is not a payment card today. The money card program (spend, payouts to card, retail cash-load) launches only with our sponsor-bank partner. Until then Vanta is a waitlist and prestige program — no cash-load, hotel, jet or discount access is promised today." },
     ],
     formTitle: "Request your Vanta invitation",
     formNote: "Tell us who you are. Invites go out in capped cohorts as the program opens.",
