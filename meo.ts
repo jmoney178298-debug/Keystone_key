@@ -21,7 +21,7 @@ export function buildMeoPlan(i: MeoInput) {
   const meta = `${biz} helps ${city} customers with ${ind.toLowerCase()}. Goal: ${i.goal}. See services, reviews and how to get started at ${site}.`.slice(0, 158);
   const schema = { "@context": "https://schema.org", "@type": "LocalBusiness", name: biz, url: `https://${site}`, areaServed: city, description: meta, sameAs: [] as string[] };
   const gbp = [
-    "✓ Claim/verify Google Business Profile; primary category = your main service, add secondary categories",
+    "✓ If eligible physical/service-area business, claim Google Business Profile; online-only: skip verification, use citations/social/Search Console",
     "✓ Business name, address, phone identical everywhere (site footer, GBP, directories) — no keyword stuffing in the name",
     `✓ Service area set to ${city} + real nearby areas you actually serve`,
     "✓ Hours, holiday hours, phone, website link (with UTM: ?utm_source=google&utm_medium=organic&utm_campaign=gbp)",
@@ -47,7 +47,7 @@ export function buildMeoPlan(i: MeoInput) {
   const themes = ["Customer win / job story", "How-to tip", "Price/cost explainer", "Before/after", "FAQ answer", "Meet the team / behind the scenes", "Offer / seasonal reminder"];
   const calendar = Array.from({ length: 30 }, (_, d) => {
     const t = themes[d % themes.length], kw = [...local, ...intent, ...longtail][d % 16];
-    return { day: d + 1, theme: t, title: `${t}: ${kw}`, channel: d % 3 === 0 ? "Blog + GBP post" : d % 3 === 1 ? "Facebook/Instagram" : "TikTok/Reels + GBP post", cta: `Link to ${site} — goal: ${i.goal}` };
+    return { day: d + 1, theme: t, title: `${t}: ${kw}`, channel: d % 3 === 0 ? "Blog + Instagram" : d % 3 === 1 ? "Facebook/Threads" : "TikTok/Reels", cta: `Link to ${site} — goal: ${i.goal}` };
   });
   const social = [
     `Stop scrolling. ${biz} is helping ${city} with ${ind.toLowerCase()} — real work, real reviews. DM us or visit ${site} 👑`,
@@ -73,6 +73,8 @@ export function buildMeoPlan(i: MeoInput) {
     localSeoChecklist: gbp, onPage: onpage,
     titleTag: title, metaDescription: meta, schemaJsonLd: schema,
     contentCalendar30: calendar, socialPosts: social, competitorGaps,
+    checklist: [{task:"Finalize 5-10 primary keywords",status:"todo"},{task:"Sitemap submitted Search Console",status:"todo"},{task:"robots/HTTPS/mobile/schema",status:"todo"},{task:"Publish blog days 1,5,8",status:"todo"},{task:"Citations NAP consistency",status:"todo"},{task:"Real reviews only, reply 48h",status:"todo"},{task:"Track rankings weekly day 7+",status:"todo"}],
+    metrics: [{metric:"Search impressions/clicks",tool:"Search Console",target:"up WoW"},{metric:"Blog pageviews",tool:"Analytics",target:"500+ month 1"},{metric:"Leads/orders",tool:"CRM/store",target:"track"},{metric:"Real reviews",tool:"post-job ask",target:"5+ real"}],
     honesty: "MEO gives you a plan and copy. It does not guarantee rankings, traffic, calls or sales — nobody honest can. Results depend on competition, reviews, consistency and your offer.",
   };
 }
@@ -135,6 +137,8 @@ h+='<div class="card"><h2>📍 Local SEO / Google Business checklist</h2>'+list(
 h+='<div class="card"><h2>🏷️ Title, meta & schema</h2><p><b>Title:</b> '+esc(p.titleTag)+"</p><p><b>Meta:</b> "+esc(p.metaDescription)+"</p>"+list(p.onPage)+"<pre>"+esc(JSON.stringify(p.schemaJsonLd,null,2))+"</pre></div>";
 h+='<div class="card"><h2>🗓️ 30-day content calendar</h2>'+list(p.contentCalendar30.map(d=>"Day "+d.day+" · "+d.channel+" — "+d.title))+"</div>";
 h+='<div class="card"><h2>📣 Social posts</h2>'+list(p.socialPosts)+"</div>";
+h+='<div class="card"><h2>✅ Checklist</h2>'+list((p.checklist||[]).map(x=>(x.status==="done"?"✓ DONE ":"○ TODO ")+x.task))+"</div>";
+h+='<div class="card"><h2>📊 Metrics</h2>'+list((p.metrics||[]).map(x=>x.metric+" · "+x.tool+" · "+x.target))+"</div>";
 h+='<div class="card"><h2>🥊 Competitor gaps</h2>'+list(p.competitorGaps)+(p.competitorNotes?"<p>"+esc(p.competitorNotes)+"</p>":"")+"</div>";
 if(j.preview)h+='<div class="lock"><b>🔒 Free preview.</b> Locked: '+j.plan.locked.keywords+' more keywords, '+j.plan.locked.calendarDays+' calendar days, '+j.plan.locked.socialPosts+' social posts and the full checklists. Unlock with the $1.99 7-day full trial or Silver $25/mo. <a href="/go/free">Start here</a></div>';
 h+='<p class="mut">'+esc(p.honesty)+"</p>";out.innerHTML=h;
